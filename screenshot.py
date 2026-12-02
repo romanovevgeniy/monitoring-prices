@@ -45,10 +45,14 @@ def use_quicklook():
 
 
 async def launch_browser(p):
-    """Установленный Chrome (на Windows он нужен и для магазинов), иначе встроенный Chromium Playwright."""
+    """Chrome, системный Chromium на Linux или Chromium Playwright."""
     try:
         return await p.chromium.launch(channel="chrome")
     except Exception:
+        if sys.platform == "linux":
+            executable = shutil.which("chromium") or shutil.which("chromium-browser")
+            if executable:
+                return await p.chromium.launch(executable_path=executable)
         return await p.chromium.launch()
 
 

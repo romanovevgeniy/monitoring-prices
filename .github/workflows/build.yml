@@ -1,13 +1,13 @@
-# Сборка установщиков «Мониторинг цен» для Windows и Mac в облаке GitHub.
+# Сборка установщиков «Мониторинг цен» для Windows, macOS и Linux в облаке GitHub.
 #
-# Релиз: git tag v1.2.0 && git push origin v1.2.0 — обе сборки, затем страница релиза с файлами
-#   MonitoringPrices-Windows-Setup.exe и MonitoringPrices-macOS.dmg (ссылки «последняя версия» в README).
+# Тег v* запускает сборку и публикацию всех пакетов.
 # Проверочная сборка без релиза: вкладка Actions → «Сборка» → Run workflow (файлы — в Artifacts).
 name: Сборка
 
 on:
   push:
     tags: ["v*"]
+    branches: ["codex/linux-packages"]
   workflow_dispatch:
     inputs:
       version:
@@ -16,7 +16,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   PYTHONUTF8: '1'
@@ -26,6 +26,7 @@ env:
 
 jobs:
   windows:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -46,6 +47,7 @@ jobs:
           path: dist/MonitoringPrices-Windows-Setup.exe
 
   mac:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v7
@@ -77,10 +79,29 @@ jobs:
           name: mac
           path: dist/MonitoringPrices-macOS.dmg
 
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [ubuntu, fedora, arch]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Сборка и проверка установленного приложения
+        run: bash build_linux.sh ${{ matrix.distro }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-${{ matrix.distro }}
+          path: dist/MonitoringPrices-Linux-*
+          if-no-files-found: error
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, mac]
+    needs: [windows, mac, linux]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -94,4 +115,6 @@ jobs:
           notes=".github/release-notes/${GITHUB_REF_NAME}.md"
           [ -f "$notes" ] || notes=/dev/null
           gh release create "$GITHUB_REF_NAME" out/MonitoringPrices-Windows-Setup.exe out/MonitoringPrices-macOS.dmg \
+            out/MonitoringPrices-Linux-ubuntu-x86_64.deb out/MonitoringPrices-Linux-fedora-x86_64.rpm \
+            out/MonitoringPrices-Linux-arch-x86_64.pkg.tar.zst \
             --title "Мониторинг цен ${GITHUB_REF_NAME}" --notes-file "$notes"

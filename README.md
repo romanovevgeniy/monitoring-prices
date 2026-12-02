@@ -45,9 +45,23 @@
 </td></tr>
 </table>
 
+### Linux (x86‑64)
+
+Скачайте пакет для своей системы из файлов релиза или артефактов проверочной сборки.
+
+| Система | Установка из папки с пакетом |
+|---|---|
+| Ubuntu 24.04 LTS | `sudo apt install ./MonitoringPrices-Linux-ubuntu-x86_64.deb` |
+| Fedora 43 | `sudo dnf install ./MonitoringPrices-Linux-fedora-x86_64.rpm` |
+| Arch Linux | `sudo pacman -U ./MonitoringPrices-Linux-arch-x86_64.pkg.tar.zst` |
+
+После установки запустите «Мониторинг цен» из меню приложений или командой `monitoring-prices`. Для шаблона «Все магазины» установите Google Chrome. Для экспорта PNG подойдут Google Chrome или системный Chromium. Для шаблона «samsungstore · Санкт-Петербург» браузер при сборе цен не нужен.
+
+При переносе с Windows скопируйте основную папку мониторинга целиком и выберите её при первом запуске на Linux. Файл результата и его `.monitoring.json` переносите вместе. Служебные файлы и отдельный профиль браузера лежат в `$XDG_DATA_HOME/monitoring-prices` (обычно `~/.local/share/monitoring-prices`).
+
 ## Как пользоваться
 
-В Windows и macOS запуск проходит через три шага; справа остаётся предпросмотр выбранной таблицы.
+Запуск проходит через три шага, справа остаётся предпросмотр выбранной таблицы.
 
 1. **Таблица** — выберите файл, шаблон и магазины. В «Папка и ссылки» доступны основная папка и автоматическое заполнение ссылок.
 2. **Наши цены** — внесите цены НОСИМО прямо в предпросмотре или загрузите с galaxystore.ru. При переходе дальше правки сохраняются; при конфликте файла можно отменить правки и перечитать таблицу.
@@ -144,7 +158,8 @@ CLI без `--template` сохраняет прежнее поведение (`a
 ### Сборка и релиз
 
 - **Релиз** — одна команда: `./release.sh 1.5.1`. Тег уходит на GitHub и GitLab, GitHub Actions ([`build.yml`](.github/workflows/build.yml)) собирает оба установщика (Windows-установщик проверяется установкой и запуском на настоящей Windows) и публикует релиз на GitHub, затем те же файлы выкладываются релизом на GitLab. Описание релиза — `.github/release-notes/v1.5.1.md`. Ссылки «Скачать» выше всегда ведут на последний релиз.
-- **Если Actions недоступны**: `./release.sh 1.5.1 --local` — всё собирается на этом Mac (Windows — через Wine, `build_windows_wine.sh`).
+- **Если Actions недоступны**: `./release.sh <версия> --local` собирает macOS и Windows на Mac (Windows — через Wine) и использует три готовых Linux-пакета из `dist/`.
+- **Проверочная сборка Linux**: на Linux x86‑64 с Docker запустите `APP_VERSION=0.0.1 bash build_linux.sh ubuntu` (или `fedora`, `arch`). Скрипт собирает пакет, устанавливает его в чистом контейнере и проверяет запуск Qt, работу с таблицами и экспорт PNG.
 - **Проверочная сборка** без релиза: GitHub → Actions → «Сборка» → Run workflow (файлы — в Artifacts).
 - **Локально по отдельности**: Mac — `./build_dmg.sh` → `dist/Мониторинг цен.dmg`; Windows на Mac — `APP_VERSION=1.5.1 ./build_windows_wine.sh`; на Windows — `powershell -ExecutionPolicy Bypass -File build_windows.ps1` (Python 3.12 + Inno Setup 6).
 

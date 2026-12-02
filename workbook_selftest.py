@@ -1,11 +1,14 @@
-"""Проверка упакованного Windows-приложения без установленного Office."""
+"""Проверка упакованного приложения без установленного Office."""
+import os
 from pathlib import Path
+import subprocess
 import tempfile
 
 import openpyxl
 from openpyxl.styles import Font
 from PySide6.QtWidgets import QApplication
 
+from paths import system_environment
 from workbook_editor import WorkbookEditor
 
 
@@ -80,4 +83,11 @@ def run_selftest():
         if not window.wizard.preview.snapshot['retryPairs'] or window.wizard.preview.snapshot['summary']['cheaper']:
             raise RuntimeError('Ошибочная цена учтена как свежая')
         window.close()
+        if os.environ.get("MONITORING_TEST_SCREENSHOT") == "1":
+            png = root / "Скриншот.png"
+            subprocess.run(["monitoring-tools", "screenshot", str(path), str(png)],
+                           env=system_environment(), check=True, timeout=60)
+            with png.open("rb") as image:
+                if image.read(8) != b"\x89PNG\r\n\x1a\n":
+                    raise RuntimeError("Не удалось создать PNG")
     return app

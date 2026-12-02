@@ -1,4 +1,4 @@
-"""«Мониторинг цен» — приложение для Windows (Qt). На Mac работает тоже — так его и проверяем.
+"""«Мониторинг цен» — приложение Qt для Windows и Linux.
 
 Запуск из исходников: .venv/bin/python desktop_app.py
 В собранной программе скрипты выполняет отдельный консольный tools/monitoring-tools.exe (у оконного exe нет stdout).
@@ -20,12 +20,22 @@ from datetime import date, datetime
 from pathlib import Path
 
 TOOLS = {"run": "run", "fill_links": "fill_links", "nosimo": "nosimo", "make_links": "make_links_template", "preview": "workbook_preview"}
+if sys.platform == "linux":
+    TOOLS["screenshot"] = "screenshot"
 
 
 def run_tool_and_exit():
     """exe --tool <имя> [аргументы] — запасной путь, если рядом нет tools/monitoring-tools.exe."""
     name = sys.argv[2]
     sys.argv = [TOOLS[name]] + sys.argv[3:]
+    if sys.platform == "linux" and getattr(sys, "frozen", False):
+        from paths import system_environment
+
+        env = system_environment()
+        os.environ.pop("LD_LIBRARY_PATH", None)
+        os.environ.pop("LD_LIBRARY_PATH_ORIG", None)
+        if "LD_LIBRARY_PATH" in env:
+            os.environ["LD_LIBRARY_PATH"] = env["LD_LIBRARY_PATH"]
     runpy.run_module(TOOLS[name], run_name="__main__")
     sys.exit(0)
 
@@ -42,10 +52,10 @@ from PySide6.QtWidgets import (  # noqa: E402
 )
 
 from result_quality import failure_message
-from paths import APP_DIR, FROZEN  # noqa: E402
+from paths import APP_DIR, FROZEN, system_environment  # noqa: E402
 
 if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "--selftest":  # проверка сборки: Qt загружается, окно создаётся
-    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from workbook_selftest import run_selftest
     run_selftest()
     sys.exit(0)
@@ -110,7 +120,10 @@ def label(text="", name=None, wrap=False):
 
 
 def open_path(path):
-    QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+    if FROZEN and sys.platform == "linux":
+        subprocess.Popen(["xdg-open", str(Path(path).resolve())], env=system_environment())
+    else:
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
 
 def open_help():
@@ -167,7 +180,7 @@ def tool_command(name, args):
 
 
 def child_env():
-    return dict(os.environ, PYTHONUTF8="1", PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
+    return dict(system_environment(), PYTHONUTF8="1", PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
 
 
 def no_window():
@@ -677,7 +690,7 @@ class MainWindow(QMainWindow):
         p.setProgram(program)
         p.setArguments(full)
         p.setWorkingDirectory(str(APP_DIR))
-        env = QProcessEnvironment.systemEnvironment()
+        env = QProcessEnvironment()
         for k, v in child_env().items():
             env.insert(k, v)
         p.setProcessEnvironment(env)
@@ -989,6 +1002,8 @@ class MainWindow(QMainWindow):
 def main():
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
+    if sys.platform == "linux":
+        app.setDesktopFileName("monitoring-prices")
     # Одинаковый светлый вид на любой теме Windows (иначе тёмная тема даёт белый текст на светлых кнопках)
     app.setStyle("Fusion")
     hints = app.styleHints()

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Price Monitoring
+Name[ru]=Мониторинг цен
+Exec=monitoring-prices
+Icon=monitoring-prices
+Terminal=false
+Categories=Office;
+StartupWMClass=MonitoringPrices

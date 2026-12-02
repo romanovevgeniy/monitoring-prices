@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Выпуск версии одной командой — на GitHub и GitLab одни и те же установщики.
 #   ./release.sh 1.5.1           сборка в GitHub Actions (Windows проверяется на настоящей Windows), затем копия на GitLab
-#   ./release.sh 1.5.1 --local   сборка на этом Mac (Windows — через Wine), если Actions недоступны
+#   ./release.sh 1.5.1 --local   сборка на этом Mac (Windows — через Wine) и готовые Linux-пакеты из dist/
 # Описание релиза — .github/release-notes/v1.5.1.md (если есть).
 # Основные ссылки README: GitHub …/releases/latest/download/<файл>; GitLab — зеркало.
 # Нужно: gh auth login, glab auth login; рабочая копия без незакоммиченных изменений.
@@ -12,13 +12,21 @@ VERSION=${1:?Использование: ./release.sh 1.5.1 [--local]}
 LOCAL=${2:-}
 TAG="v$VERSION"
 GITLAB_PROJECT="romanov.evgeniy86%2Fmonitoring-prices"
-FILES=(MonitoringPrices-macOS.dmg MonitoringPrices-Windows-Setup.exe)
+LINUX_FILES=(MonitoringPrices-Linux-ubuntu-x86_64.deb MonitoringPrices-Linux-fedora-x86_64.rpm
+             MonitoringPrices-Linux-arch-x86_64.pkg.tar.zst)
+FILES=(MonitoringPrices-macOS.dmg MonitoringPrices-Windows-Setup.exe "${LINUX_FILES[@]}")
 NOTES=".github/release-notes/$TAG.md"
 [[ -f "$NOTES" ]] || NOTES=/dev/null
 OUT="dist/release-$VERSION"
 mkdir -p "$OUT"
 
 [[ -z "$(git status --porcelain --untracked-files=no)" ]] || { echo "Есть незакоммиченные изменения"; exit 1; }
+if [[ "$LOCAL" == "--local" ]]; then
+  for f in "${LINUX_FILES[@]}"; do
+    [[ -s "dist/$f" ]] || { echo "Сначала соберите для версии $VERSION: dist/$f"; exit 1; }
+    cp "dist/$f" "$OUT/"
+  done
+fi
 git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || git tag "$TAG"
 git push -q gitlab main "$TAG"
 
@@ -31,8 +39,10 @@ if [[ "$LOCAL" == "--local" ]]; then
   git push -q origin main
   git push -q origin "$TAG" || true
   # релиз на GitHub — из этих же файлов (сборка Actions по тегу его тоже создаст; кто первый — тот и создал)
+  assets=()
+  for f in "${FILES[@]}"; do assets+=("$OUT/$f"); done
   gh release view "$TAG" >/dev/null 2>&1 ||
-    gh release create "$TAG" "$OUT/${FILES[1]}" "$OUT/${FILES[2]}" --title "Мониторинг цен $TAG" --notes-file "$NOTES"
+    gh release create "$TAG" "${assets[@]}" --title "Мониторинг цен $TAG" --notes-file "$NOTES"
 else
   echo "== Сборка в GitHub Actions"
   git push -q origin main "$TAG"
@@ -46,7 +56,9 @@ else
   echo "https://github.com/romanovevgeniy/monitoring-prices/actions/runs/$run"
   gh run watch "$run" --exit-status --interval 30 >/dev/null ||
     { echo "Сборка в Actions не прошла (см. ссылку выше) — исправьте или повторите с --local"; exit 1; }
-  gh release download "$TAG" --dir "$OUT" --clobber --pattern '*.dmg' --pattern '*.exe'
+  patterns=()
+  for f in "${FILES[@]}"; do patterns+=(--pattern "$f"); done
+  gh release download "$TAG" --dir "$OUT" --clobber "${patterns[@]}"
 fi
 
 echo "== GitLab"
