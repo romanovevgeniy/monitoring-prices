@@ -14,15 +14,17 @@ if [[ $mode == build ]]; then
             apt-get install -y --no-install-recommends "${runtime[@]}" binutils curl gzip ruby tar
             ;;
         fedora)
-            dnf install -y --setopt=install_weak_deps=False "${runtime[@]}" binutils curl gzip ruby rubygems rpm-build tar
+            dnf install -y --setopt=install_weak_deps=False "${runtime[@]}" binutils curl gzip \
+                ruby ruby-default-gems rubygem-json rubygems rpm-build tar
             ;;
         arch)
-            pacman -Syu --noconfirm --needed "${runtime[@]}" binutils curl ruby rubygems zstd
+            pacman -Syu --noconfirm --needed "${runtime[@]}" binutils curl ruby ruby-stdlib rubygems zstd
             ;;
     esac
 
     curl --fail --silent --show-error --location https://astral.sh/uv/install.sh | env UV_UNMANAGED_INSTALL=/usr/local/bin sh
     gem install --no-document --no-user-install --bindir /usr/local/bin --version 1.17.0 fpm
+    /usr/local/bin/fpm --version
     work=$(mktemp -d)
     cd "$work"
     # Копируем исходники, чтобы тесты могли создавать рабочие файлы,
