@@ -1,32 +1,17 @@
-# Сборка установщиков «Мониторинг цен» для Windows, macOS и Linux в облаке GitHub.
-#
-# Тег v* запускает сборку и публикацию всех пакетов.
-# Проверочная сборка без релиза: вкладка Actions → «Сборка» → Run workflow (файлы — в Artifacts).
-name: Сборка
-
+name: Публикация v1.6.0
 on:
   push:
-    tags: ["v*"]
-    branches: ["codex/linux-packages"]
-  workflow_dispatch:
-    inputs:
-      version:
-        description: Версия проверочной сборки (не публикуется)
-        required: false
-        type: string
-
+    branches: [codex/publish-v1.6.0]
 permissions:
   contents: read
-
 env:
   PYTHONUTF8: '1'
   PYTHONIOENCODING: utf-8
-  # v1.2.0 → 1.2.0; без тега — 0.0.<номер запуска>
-  APP_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.version || format('0.0.{0}', github.run_number) }}
+  APP_VERSION: v1.6.0
+  RELEASE_TARGET: dd6ec9691da9c6f6b7c73ea33083ddfc059cd0e6
 
 jobs:
   windows:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -47,7 +32,6 @@ jobs:
           path: dist/MonitoringPrices-Windows-Setup.exe
 
   mac:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v7
@@ -97,7 +81,6 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
     needs: [windows, mac, linux]
     runs-on: ubuntu-latest
     permissions:
@@ -112,9 +95,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes=".github/release-notes/${GITHUB_REF_NAME}.md"
+          notes=".github/release-notes/${APP_VERSION}.md"
           [ -f "$notes" ] || notes=/dev/null
-          gh release create "$GITHUB_REF_NAME" out/MonitoringPrices-Windows-Setup.exe out/MonitoringPrices-macOS.dmg \
+          gh release create "$APP_VERSION" --target "$RELEASE_TARGET" --latest out/MonitoringPrices-Windows-Setup.exe out/MonitoringPrices-macOS.dmg \
             out/MonitoringPrices-Linux-ubuntu-x86_64.deb out/MonitoringPrices-Linux-fedora-x86_64.rpm \
             out/MonitoringPrices-Linux-arch-x86_64.pkg.tar.zst \
-            --title "Мониторинг цен ${GITHUB_REF_NAME}" --notes-file "$notes"
+            --title "Мониторинг цен ${APP_VERSION}" --notes-file "$notes"
