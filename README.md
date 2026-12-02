@@ -10,7 +10,7 @@
 
 ### [⬇ Скачать для Windows](https://github.com/romanovevgeniy/monitoring-prices/releases/latest/download/MonitoringPrices-Windows-Setup.exe) &nbsp;·&nbsp; [⬇ Скачать для Mac](https://github.com/romanovevgeniy/monitoring-prices/releases/latest/download/MonitoringPrices-macOS.dmg)
 
-<sub>Текущая версия: <b>1.5.1</b> · <a href="https://github.com/romanovevgeniy/monitoring-prices/releases">Все версии</a> · Зеркало GitLab: <a href="https://gitlab.com/romanov.evgeniy86/monitoring-prices/-/releases/permalink/latest/downloads/MonitoringPrices-Windows-Setup.exe">Windows</a> / <a href="https://gitlab.com/romanov.evgeniy86/monitoring-prices/-/releases/permalink/latest/downloads/MonitoringPrices-macOS.dmg">macOS</a></sub>
+<sub>Текущая версия: <b>1.6.0</b> · <a href="https://github.com/romanovevgeniy/monitoring-prices/releases">Все версии</a> · Зеркало GitLab: <a href="https://gitlab.com/romanov.evgeniy86/monitoring-prices/-/releases/permalink/latest/downloads/MonitoringPrices-Windows-Setup.exe">Windows</a> / <a href="https://gitlab.com/romanov.evgeniy86/monitoring-prices/-/releases/permalink/latest/downloads/MonitoringPrices-macOS.dmg">macOS</a></sub>
 
 </div>
 
@@ -47,13 +47,13 @@
 
 ### Linux (x86‑64)
 
-Скачайте пакет для своей системы из файлов релиза или артефактов проверочной сборки.
+Скачайте пакет для своей системы.
 
-| Система | Установка из папки с пакетом |
-|---|---|
-| Ubuntu 24.04 LTS | `sudo apt install ./MonitoringPrices-Linux-ubuntu-x86_64.deb` |
-| Fedora 43 | `sudo dnf install ./MonitoringPrices-Linux-fedora-x86_64.rpm` |
-| Arch Linux | `sudo pacman -U ./MonitoringPrices-Linux-arch-x86_64.pkg.tar.zst` |
+| Система | Пакет | Установка из папки с пакетом |
+|---|---|---|
+| Ubuntu 24.04 LTS | [DEB](https://github.com/romanovevgeniy/monitoring-prices/releases/latest/download/MonitoringPrices-Linux-ubuntu-x86_64.deb) | `sudo apt install ./MonitoringPrices-Linux-ubuntu-x86_64.deb` |
+| Fedora 43 | [RPM](https://github.com/romanovevgeniy/monitoring-prices/releases/latest/download/MonitoringPrices-Linux-fedora-x86_64.rpm) | `sudo dnf install ./MonitoringPrices-Linux-fedora-x86_64.rpm` |
+| Arch Linux | [PKG](https://github.com/romanovevgeniy/monitoring-prices/releases/latest/download/MonitoringPrices-Linux-arch-x86_64.pkg.tar.zst) | `sudo pacman -U ./MonitoringPrices-Linux-arch-x86_64.pkg.tar.zst` |
 
 После установки запустите «Мониторинг цен» из меню приложений или командой `monitoring-prices`. Для шаблона «Все магазины» установите Google Chrome. Для экспорта PNG подойдут Google Chrome или системный Chromium. Для шаблона «samsungstore · Санкт-Петербург» браузер при сборе цен не нужен.
 
