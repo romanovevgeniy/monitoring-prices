@@ -47,7 +47,7 @@ if [[ $mode == build ]]; then
     stage="$work/package"
     install -d "$stage/usr/bin" "$stage/usr/lib/monitoring-prices"
     cp -a dist/MonitoringPrices/. "$stage/usr/lib/monitoring-prices/"
-    bash /project/packaging/monitoring-workbooks.sh copy "$stage/usr/lib/monitoring-prices/_internal/Таблицы"
+    bash /project/packaging/monitoring-workbooks.sh copy "$stage/usr/lib/monitoring-prices/_internal/workbooks" linux
     ln -s ../lib/monitoring-prices/MonitoringPrices "$stage/usr/bin/monitoring-prices"
     install -Dm755 /project/packaging/linux/monitoring-tools "$stage/usr/bin/monitoring-tools"
     install -Dm644 /project/packaging/linux/monitoring-prices.desktop \
@@ -76,17 +76,17 @@ elif [[ $mode == test ]]; then
         ubuntu)
             export DEBIAN_FRONTEND=noninteractive
             apt-get update
-            apt-get install -y --no-install-recommends "$package" curl xvfb xauth desktop-file-utils
+            apt-get install -y --no-install-recommends "$package" curl xvfb xauth desktop-file-utils diffutils
             curl --fail --silent --show-error --location \
                 https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o /tmp/chrome.deb
             apt-get install -y --no-install-recommends /tmp/chrome.deb
             ;;
         fedora)
             dnf install -y --setopt=install_weak_deps=False "$package" \
-                chromium xorg-x11-server-Xvfb xorg-x11-xauth desktop-file-utils shadow-utils
+                chromium xorg-x11-server-Xvfb xorg-x11-xauth desktop-file-utils shadow-utils diffutils
             ;;
         arch)
-            pacman -Syu --noconfirm --needed "${runtime[@]}" chromium xorg-server-xvfb xorg-xauth desktop-file-utils
+            pacman -Syu --noconfirm --needed "${runtime[@]}" chromium xorg-server-xvfb xorg-xauth desktop-file-utils diffutils
             pacman -U --noconfirm "$package"
             ;;
     esac

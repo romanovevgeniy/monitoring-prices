@@ -54,6 +54,8 @@ from PySide6.QtWidgets import (  # noqa: E402
 from result_quality import failure_message
 from paths import APP_DIR, FROZEN, system_environment  # noqa: E402
 
+BUNDLED_TABLES_DIR = APP_DIR / ("workbooks" if FROZEN and sys.platform == "linux" else "Таблицы")
+
 if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "--selftest":  # проверка сборки: Qt загружается, окно создаётся
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from workbook_selftest import run_selftest
@@ -463,7 +465,7 @@ class MainWindow(QMainWindow):
         if self.busy() or not self.wizard.preview.save():
             return
         path = Path(path)
-        bundled_dir = (APP_DIR / "Таблицы").resolve()
+        bundled_dir = BUNDLED_TABLES_DIR.resolve()
         bundled = FROZEN and path.resolve().parent == bundled_dir
         if bundled and not self.root:
             if not self.select_root():
@@ -563,7 +565,7 @@ class MainWindow(QMainWindow):
 
     def choose_source(self):
         tables = self.root / "Таблицы" if self.root else None
-        candidates = (tables, APP_DIR / "Таблицы")
+        candidates = (tables, BUNDLED_TABLES_DIR)
         fallback = self.source.parent if self.source else Path.home()
         start = next((folder for folder in candidates if folder and any(folder.glob("*.xlsx"))), fallback)
         f, _ = QFileDialog.getOpenFileName(self, "Таблица мониторинга", str(start), "Excel (*.xlsx)")
