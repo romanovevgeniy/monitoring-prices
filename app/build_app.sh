@@ -12,7 +12,7 @@ BUILD=".build/bundle"
 swift build -c release
 
 rm -rf "$BUILD" && mkdir -p "$BUILD"
-swift Tools/make_icon.swift "$BUILD/AppIcon.iconset" >/dev/null
+swift Tools/make_icon.swift "$PROJECT_DIR/assets/icon.png" "$BUILD/AppIcon.iconset"
 iconutil -c icns "$BUILD/AppIcon.iconset" -o "$BUILD/AppIcon.icns"
 
 rm -rf "$APP"
