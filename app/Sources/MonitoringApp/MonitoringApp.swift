@@ -377,8 +377,8 @@ final class AppModel {
     }
 
     func openOrCreateLinks() {
-        guard let linksFile, !isSpbTemplate else { return }
-        if hasLinksFile {
+        guard !isSpbTemplate else { return }
+        if let linksFile, hasLinksFile {
             NSWorkspace.shared.open(linksFile)
             return
         }

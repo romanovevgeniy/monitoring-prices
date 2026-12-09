@@ -21,7 +21,7 @@ $PY -m PyInstaller --noconfirm --clean --log-level WARN \
   tools_main.py
 
 echo "== Приложение (SwiftUI)"
-app/build_app.sh >/dev/null
+app/build_app.sh
 rm -rf "$STAGE" && mkdir -p "$STAGE"
 cp -R "build/app.noindex/$APP_NAME.app" "$APP"
 RES="$APP/Contents/Resources"
