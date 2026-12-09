@@ -44,6 +44,13 @@ final class MonitorRunner {
 
     private(set) var phase: Phase = .idle
     private(set) var mode: Mode = .prices
+    var keepAwake = UserDefaults.standard.bool(forKey: "keepAwake") {
+        didSet {
+            UserDefaults.standard.set(keepAwake, forKey: "keepAwake")
+            updateSleepActivity()
+        }
+    }
+    @ObservationIgnored private var sleepActivity: NSObjectProtocol?
     /// Сколько ячеек изменено (для ссылок — сколько ссылок обновлено).
     private(set) var changedCount = 0
     /// Пояснения от скрипта (например, какие магазины автозаполнение не поддерживает).
@@ -99,6 +106,7 @@ final class MonitorRunner {
         mode = .prices
         linksFile = links
         phase = .syncingLinks
+        updateSleepActivity()
         startedAt = .now
         Task {
             var syncStatus: Int32 = 0
@@ -141,6 +149,12 @@ final class MonitorRunner {
         runTool(.links, ["fill_links.py", "--json", "--file", file.path] + Self.rootArguments(root, legacyLinks))
     }
 
+    func createLinks(file: URL, root: URL, links: URL, legacyLinks: URL?) {
+        linksFile = links
+        runTool(.links, ["make_links_template.py", "--file", file.path] + Self.rootArguments(root, legacyLinks),
+                createdFile: links)
+    }
+
     /// --root и прежний файл ссылок (до основной папки он выбирался вручную) — его переносят в «Ссылки» один раз.
     private static func rootArguments(_ root: URL, _ legacyLinks: URL?) -> [String] {
         ["--root", root.path] + (legacyLinks.map { ["--legacy-links", $0.path] } ?? [])
@@ -151,7 +165,7 @@ final class MonitorRunner {
         runTool(.nosimo, ["nosimo.py", "--json", "--file", file.path])
     }
 
-    private func runTool(_ mode: Mode, _ arguments: [String]) {
+    private func runTool(_ mode: Mode, _ arguments: [String], createdFile: URL? = nil) {
         guard !isBusy, let dir = project.directory else { return }
         let links = linksFile
         reset()
@@ -167,6 +181,7 @@ final class MonitorRunner {
                 phase = .finished(stopped: true)
             } else if case .failed = phase {
             } else if status == 0 {
+                if let createdFile { savedFiles = [createdFile] }
                 phase = .finished(stopped: false)
             } else {
                 phase = .failed(failureReason ?? "Не удалось завершить операцию. Откройте журнал и проверьте права на файл.")
@@ -202,6 +217,7 @@ final class MonitorRunner {
     }
 
     private func finish() {
+        updateSleepActivity()
         process = nil
         finishedAt = .now
         etaSeconds = nil
@@ -209,6 +225,18 @@ final class MonitorRunner {
         NSApp.dockTile.badgeLabel = nil
         NSApp.requestUserAttention(.informationalRequest)
         NSSound(named: "Glass")?.play()
+    }
+
+    private func updateSleepActivity() {
+        if keepAwake && mode == .prices && isBusy {
+            if sleepActivity == nil {
+                sleepActivity = ProcessInfo.processInfo.beginActivity(options: .idleSystemSleepDisabled,
+                                                                      reason: "Сбор цен")
+            }
+        } else if let sleepActivity {
+            ProcessInfo.processInfo.endActivity(sleepActivity)
+            self.sleepActivity = nil
+        }
     }
 
     private func handle(_ line: String) {

@@ -3,7 +3,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QAbstractItemDelegate, QAbstractItemView, QComboBox, QFrame,
+from PySide6.QtWidgets import (QAbstractItemDelegate, QAbstractItemView, QCheckBox, QComboBox, QFrame,
     QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QStackedWidget,
     QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
@@ -208,7 +208,7 @@ class GuidedLayout:
         w.links_dir=PathLabel();extras.addWidget(w.links_dir)
         w.links_hint=QLabel();w.links_hint.setObjectName('caption');w.links_hint.setWordWrap(True);extras.addWidget(w.links_hint)
         w.fill_btn=QPushButton('Заполнить ссылки автоматически');w.fill_btn.clicked.connect(w.fill_links);extras.addWidget(w.fill_btn)
-        w.open_links_btn=QPushButton('Открыть ссылки');w.open_links_btn.clicked.connect(lambda:w.open_workbook(w.effective_links(),mode='links'));extras.addWidget(w.open_links_btn)
+        w.open_links_btn=QPushButton('Открыть ссылки');w.open_links_btn.clicked.connect(w.open_or_create_links);extras.addWidget(w.open_links_btn)
         v.addWidget(self.extras);self.extras.hide();more.toggled.connect(self.extras.setVisible)
         w.setup_widgets=[w.source_btn,w.root_btn,w.open_links_btn,more]
         v.addStretch();return page
@@ -226,6 +226,10 @@ class GuidedLayout:
     def review_page(self):
         w=self.w;page=QWidget();v=QVBoxLayout(page);v.setContentsMargins(0,0,8,0);v.setSpacing(16)
         self.review=QLabel();self.review.setWordWrap(True);self.review.setTextFormat(Qt.PlainText);v.addWidget(self.review)
+        w.keep_awake = QCheckBox("Не засыпать во время сбора цен")
+        w.keep_awake.setChecked(w.settings.value("keepAwake", False, type=bool))
+        w.keep_awake.toggled.connect(w.set_keep_awake)
+        v.addWidget(w.keep_awake)
         info=QLabel('Исходная таблица сохраняется. При ошибке сайта прежние цены остаются в результате, причина попадает в журнал.')
         info.setWordWrap(True);info.setObjectName('muted');v.addWidget(info)
         w.last_btn=QPushButton('Открыть последний результат');w.last_btn.clicked.connect(lambda:w.open_workbook(w.settings.value('lastResult')));v.addWidget(w.last_btn)

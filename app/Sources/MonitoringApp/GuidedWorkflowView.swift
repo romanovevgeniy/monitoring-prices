@@ -117,6 +117,9 @@ struct GuidedWorkflowView: View {
                 reviewField("Таблица", model.sourceFile?.lastPathComponent ?? "Не выбрана")
                 reviewField("Источник", model.isSpbTemplate ? "samsungstore · Санкт-Петербург" : model.availableStores.filter { model.selectedStores.contains($0.key) }.map(\.name).joined(separator: ", "))
                 reviewField("Результат", model.rootDirectory?.path ?? "Выберите папку")
+                Toggle("Не засыпать во время сбора цен", isOn: Binding(
+                    get: { runner.keepAwake }, set: { runner.keepAwake = $0 }
+                ))
                 Label("Исходная таблица сохраняется. При ошибке сайта прежние цены остаются в результате, причина попадает в журнал.", systemImage: "checkmark.shield")
                     .font(.caption).foregroundStyle(.secondary)
                 if !(model.preview.snapshot?.retryPairs.isEmpty ?? true), !runner.isBusy {

@@ -372,6 +372,24 @@ final class AppModel {
         runner?.fillLinks(file: sourceFile, root: rootDirectory, links: linksFile, legacyLinks: legacyLinksFile)
     }
 
+    var hasLinksFile: Bool {
+        linksFile.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+    }
+
+    func openOrCreateLinks() {
+        guard let linksFile, !isSpbTemplate else { return }
+        if hasLinksFile {
+            NSWorkspace.shared.open(linksFile)
+            return
+        }
+        Task {
+            guard await preview.save(project: project), canStart, !isSpbTemplate,
+                  let sourceFile, let rootDirectory, let linksFile else { return }
+            guidedStep = 2
+            runner?.createLinks(file: sourceFile, root: rootDirectory, links: linksFile, legacyLinks: legacyLinksFile)
+        }
+    }
+
     private func performUpdateNosimo() {
         guard canStart, let sourceFile else { return }
         let alert = NSAlert()

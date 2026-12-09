@@ -62,12 +62,16 @@ struct SetupCard: View {
                         Text("samsungstore · Санкт-Петербург").font(.callout)
                         Text("Карточки находятся автоматически. Город проверяется перед сбором цен.")
                             .font(.caption).foregroundStyle(.secondary)
+                        if model.supportsAllStoresTemplate {
+                            Text("Чтобы создать файл ссылок, выберите «Все магазины».")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                     } else {
                         linksLabel
-                        Button("Открыть ссылки") {
-                            if let links = model.linksFile { NSWorkspace.shared.open(links) }
+                        Button(model.hasLinksFile ? "Открыть ссылки" : "Создать файл ссылок") {
+                            model.openOrCreateLinks()
                         }
-                        .disabled(!(model.linksFile.map { FileManager.default.fileExists(atPath: $0.path) } ?? false))
+                        .disabled(model.linksFile == nil || (!model.hasLinksFile && !model.canStart))
                     }
                 }.padding(.top, 10)
             }
@@ -125,7 +129,7 @@ struct SetupCard: View {
                 PathLabel(url: links, symbol: "link", color: .purple)
                 Text(FileManager.default.fileExists(atPath: links.path)
                      ? "ссылки М.Видео, DNS, МТС, samsungstore; новые артикулы добавляются автоматически"
-                     : "файла пока нет — будет создан при запуске (прежний файл ссылок переносится)")
+                     : "Создайте файл, чтобы внести ссылки перед сбором.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Button {

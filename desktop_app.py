@@ -279,6 +279,7 @@ class MainWindow(QMainWindow):
         # (ТВ, Смартфоны, Ссылки, Скриншоты, Логи). Спрашивается при первом запуске.
         self.root = self._path_setting("rootDirectory")
         self.process = None
+        self.sleep_inhibitor = None
         self.mode = "prices"
         self.phase = "idle"
         self.stop_file = None
@@ -634,6 +635,63 @@ class MainWindow(QMainWindow):
                 self.launch("make_links", ["--file", str(self.source)] + self.root_args(),
                             then=self.start_prices)
 
+    def open_or_create_links(self):
+        if not self.can_start() or self.active_template() == "tv-spb":
+            return
+        links = self.effective_links()
+        if links.exists():
+            self.open_workbook(links, mode="links")
+        elif self.wizard.preview.save():
+            self.mode = "links"
+            self.begin("syncing")
+            def created(code):
+                if code == 0 and self.phase != "stopping" and links.is_file():
+                    self.saved = [str(links)]
+                self.finish_run(code)
+
+            self.launch("make_links", ["--file", str(self.source)] + self.root_args(), then=created)
+
+    def set_keep_awake(self, enabled):
+        self.settings.setValue("keepAwake", enabled)
+        self.update_sleep_inhibitor()
+
+    def update_sleep_inhibitor(self):
+        active = self.keep_awake.isChecked() and self.busy() and self.mode == "prices"
+        if sys.platform == "win32":
+            import ctypes
+
+            state = 0x80000000 | (0x00000001 if active else 0)
+            if not ctypes.windll.kernel32.SetThreadExecutionState(state) and active:
+                self.warn_sleep_inhibitor()
+        elif sys.platform == "linux":
+            if not active and self.sleep_inhibitor is not None:
+                self.sleep_inhibitor.stdin.close()
+                self.sleep_inhibitor = None
+            elif active and self.sleep_inhibitor is None:
+                try:
+                    self.sleep_inhibitor = subprocess.Popen(
+                        ["systemd-inhibit", "--what=idle:sleep", "--who=" + APP_NAME,
+                         "--why=Сбор цен", "--mode=block", "cat"],
+                        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                        env=system_environment(),
+                    )
+                except OSError:
+                    self.warn_sleep_inhibitor()
+                    return
+                process = self.sleep_inhibitor
+                QTimer.singleShot(500, lambda: self.check_sleep_inhibitor(process))
+
+    def check_sleep_inhibitor(self, process):
+        if self.sleep_inhibitor is process and process.poll() is not None:
+            process.stdin.close()
+            self.sleep_inhibitor = None
+            self.warn_sleep_inhibitor()
+
+    def warn_sleep_inhibitor(self):
+        QTimer.singleShot(0, lambda: QMessageBox.warning(
+            self, APP_NAME, "Не удалось включить защиту от автоматического сна."
+        ) if self.busy() and self.keep_awake.isChecked() else None)
+
     def retry_failed(self):
         if not self.can_start() or not self.wizard.preview.save():return
         data=self.wizard.preview.snapshot
@@ -700,6 +758,7 @@ class MainWindow(QMainWindow):
         os.close(fd)
         os.remove(name)
         self.stop_file = Path(name)
+        self.update_sleep_inhibitor()
         self.refresh()
 
     def launch(self, tool, args, then):
@@ -758,6 +817,7 @@ class MainWindow(QMainWindow):
 
     def end(self, phase):
         self.phase = phase
+        self.update_sleep_inhibitor()
         self.finished = time.time()
         self.process = None
         self.wizard.reload()
@@ -924,8 +984,7 @@ class MainWindow(QMainWindow):
             self.links_name.setText(f"🔗 {links.name}")
             self.links_dir.set_path(short(links.parent))
             self.links_hint.setText("ссылки М.Видео, DNS, МТС, samsungstore; новые артикулы добавляются автоматически"
-                                    if links.exists() else "файла пока нет — будет создан при запуске "
-                                    "(прежний файл ссылок переносится)")
+                                    if links.exists() else "Создайте файл, чтобы внести ссылки перед сбором.")
         else:
             self.links_name.setText("🔗 —")
             self.links_dir.set_path("")
@@ -933,9 +992,13 @@ class MainWindow(QMainWindow):
         if spb:
             self.links_name.setText("samsungstore · Санкт-Петербург")
             self.links_dir.set_path("https://www.samsungstore.ru/catalog/televizory/")
-            self.links_hint.setText("Карточки находятся автоматически. Город проверяется перед сбором цен.")
+            hint = "Карточки находятся автоматически. Город проверяется перед сбором цен."
+            if self.template_picker.count() > 1:
+                hint += " Чтобы создать файл ссылок, выберите «Все магазины»."
+            self.links_hint.setText(hint)
         self.open_links_btn.setVisible(not spb)
-        self.open_links_btn.setEnabled(not busy and not spb and bool(links and self.table_type and links.exists()))
+        self.open_links_btn.setEnabled(not busy and not spb and bool(links and self.table_type))
+        self.open_links_btn.setText("Открыть ссылки" if links and links.exists() else "Создать файл ссылок")
         # карточки состояния
         self.idle_card.hide()
         last = self.settings.value("lastResult")
