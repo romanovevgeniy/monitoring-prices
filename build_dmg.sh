@@ -29,6 +29,8 @@ mkdir -p "$RES/tools" "$RES/docs" "$RES/assets"
 cp -R dist/tools/monitoring-tools "$RES/tools/"
 cp docs/guide.html "$RES/docs/"
 cp assets/icon.png "$RES/assets/"
+bash packaging/monitoring-workbooks.sh copy "$RES/Таблицы"
+bash packaging/monitoring-workbooks.sh check "$RES/Таблицы"
 codesign --force --deep --sign - "$APP" >/dev/null 2>&1
 
 echo "== Образ диска"

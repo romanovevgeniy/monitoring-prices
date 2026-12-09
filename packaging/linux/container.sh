@@ -47,6 +47,7 @@ if [[ $mode == build ]]; then
     stage="$work/package"
     install -d "$stage/usr/bin" "$stage/usr/lib/monitoring-prices"
     cp -a dist/MonitoringPrices/. "$stage/usr/lib/monitoring-prices/"
+    bash /project/packaging/monitoring-workbooks.sh copy "$stage/usr/lib/monitoring-prices/_internal/Таблицы"
     ln -s ../lib/monitoring-prices/MonitoringPrices "$stage/usr/bin/monitoring-prices"
     install -Dm755 /project/packaging/linux/monitoring-tools "$stage/usr/bin/monitoring-tools"
     install -Dm644 /project/packaging/linux/monitoring-prices.desktop \

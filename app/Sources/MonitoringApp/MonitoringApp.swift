@@ -134,9 +134,18 @@ final class AppModel {
             Task { if await preview.save(project: project) { setSource(chosen) } }
             return
         }
+        let bundled = isBundledWorkbook(chosen)
+        if bundled && rootDirectory == nil && !selectRoot() { return }
+        let url = adoptIntoRoot(chosen)
+        if bundled && isBundledWorkbook(url) {
+            let alert = NSAlert()
+            alert.messageText = "Не удалось скопировать таблицу"
+            alert.informativeText = "Выберите рабочую папку, в которую приложение может записывать файлы."
+            alert.runModal()
+            return
+        }
         guidedStep = 0
         runner = MonitorRunner(project: project)
-        let url = adoptIntoRoot(chosen)
         sourceFile = url
         detectedTable = nil
         availableStores = []
@@ -197,6 +206,10 @@ final class AppModel {
 
     /// Выбор основной папки (при первом запуске — сразу). Можно создать новую прямо в окне выбора.
     func chooseRoot() {
+        if selectRoot(), let sourceFile { setSource(sourceFile) }
+    }
+
+    private func selectRoot() -> Bool {
         let panel = NSOpenPanel()
         panel.title = "Основная папка мониторинга"
         panel.message = "Где хранить мониторинг: здесь появятся папка «Ссылки» и папки по датам "
@@ -206,14 +219,33 @@ final class AppModel {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.directoryURL = rootDirectory ?? URL.documentsDirectory
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
         rootDirectory = url
         UserDefaults.standard.set(url, forKey: "rootDirectory")
-        if let sourceFile { setSource(sourceFile) }  // выбранная таблица переезжает в «Таблицы»
+        return true
     }
 
     /// Папка рабочих таблиц в основной папке.
     var tablesDirectory: URL? { rootDirectory?.appending(path: "Таблицы") }
+
+    private var bundledTablesDirectory: URL? {
+        guard project.bundledTools != nil else { return nil }
+        return Bundle.main.resourceURL?.appending(path: "Таблицы")
+    }
+
+    var sourcePickerDirectory: URL? {
+        let candidates = [tablesDirectory, bundledTablesDirectory, project.directory?.appending(path: "Таблицы")]
+        return candidates.compactMap { $0 }.first { directory in
+            let files = try? FileManager.default.contentsOfDirectory(atPath: directory.path)
+            return files?.contains { $0.lowercased().hasSuffix(".xlsx") } == true
+        } ?? sourceFile?.deletingLastPathComponent()
+    }
+
+    private func isBundledWorkbook(_ url: URL) -> Bool {
+        guard let bundledTablesDirectory else { return false }
+        return url.resolvingSymlinksInPath().deletingLastPathComponent().path
+            == bundledTablesDirectory.resolvingSymlinksInPath().path
+    }
 
     /// Таблица из другого места копируется в «Таблицы» основной папки, дальше работаем с копией.
     /// Если там уже есть другой файл с тем же именем — спрашиваем: заменить (старый — в резервные копии) или оставить.

@@ -74,6 +74,14 @@ if ($env:CI) {
     $setup = Get-ChildItem dist\*установка.exe | Select-Object -First 1
     $installed = Start-Process $setup.FullName -PassThru -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=`"$dir`"" -Wait
     if ($installed.ExitCode -ne 0) { throw "Установка: код $($installed.ExitCode)" }
+    $bookFiles = Get-ChildItem -LiteralPath "$dir\_internal\Таблицы" -Filter "*.xlsx" -File
+    if (@($bookFiles).Count -ne 3) { throw "В установке должны быть три исходные таблицы" }
+    foreach ($book in $bookFiles) {
+        $original = Join-Path "Таблицы" $book.Name
+        if ((Get-FileHash -LiteralPath $book.FullName).Hash -ne (Get-FileHash -LiteralPath $original).Hash) {
+            throw "Установленная таблица отличается от исходной. $($book.Name)"
+        }
+    }
     # при падении PyInstaller показывает окно с ошибкой и ждёт — поэтому ожидание с таймаутом
     $p = Start-Process "$dir\MonitoringPrices.exe" -ArgumentList "--selftest" -PassThru
     if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "Установленная программа не запускается (окно ошибки, таймаут)" }

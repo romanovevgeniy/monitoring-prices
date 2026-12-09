@@ -462,11 +462,23 @@ class MainWindow(QMainWindow):
     def set_source(self, path):
         if self.busy() or not self.wizard.preview.save():
             return
+        path = Path(path)
+        bundled_dir = (APP_DIR / "Таблицы").resolve()
+        bundled = FROZEN and path.resolve().parent == bundled_dir
+        if bundled and not self.root:
+            if not self.select_root():
+                return
+            self.refresh()
+        source = self.adopt_into_root(path)
+        if bundled and source.resolve().parent == bundled_dir:
+            QMessageBox.warning(self, "Не удалось скопировать таблицу",
+                                "Выберите рабочую папку, в которую приложение может записывать файлы.")
+            return
         self.phase = "idle"
         self.reset_state()
         self.feed.clear()
         self.wizard.step = 0
-        self.source = self.adopt_into_root(Path(path))
+        self.source = source
         self.settings.setValue("sourceFile", str(self.source))
         self.table_type = None
         self.refresh()
@@ -551,22 +563,27 @@ class MainWindow(QMainWindow):
 
     def choose_source(self):
         tables = self.root / "Таблицы" if self.root else None
-        start = str(tables if tables and tables.exists() else self.source.parent if self.source else Path.home())
-        f, _ = QFileDialog.getOpenFileName(self, "Таблица мониторинга", start, "Excel (*.xlsx)")
+        candidates = (tables, APP_DIR / "Таблицы")
+        fallback = self.source.parent if self.source else Path.home()
+        start = next((folder for folder in candidates if folder and any(folder.glob("*.xlsx"))), fallback)
+        f, _ = QFileDialog.getOpenFileName(self, "Таблица мониторинга", str(start), "Excel (*.xlsx)")
         if f:
             self.set_source(f)
 
     def choose_root(self):
-        """Основная папка (при первом запуске — сразу). Новую папку можно создать прямо в окне выбора."""
+        if self.select_root() and self.source:
+            return self.set_source(self.source)
+        self.refresh()
+
+    def select_root(self):
+        """Запомнить основную папку без смены текущей таблицы."""
         d = QFileDialog.getExistingDirectory(
             self, "Основная папка мониторинга: здесь появятся «Ссылки» и папки по датам",
             str(self.root or Path.home() / "Documents"))
         if d:
             self.root = Path(d)
             self.settings.setValue("rootDirectory", d)
-            if self.source:  # выбранная таблица переезжает в «Таблицы»
-                return self.set_source(self.source)
-        self.refresh()
+        return bool(d)
 
     def dragEnterEvent(self, e):
         if not self.busy() and any(u.toLocalFile().lower().endswith(".xlsx") for u in e.mimeData().urls()):

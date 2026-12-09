@@ -34,6 +34,9 @@ Name: "desktopicon"; Description: "Создать ярлык на рабочем
 
 [Files]
 Source: "dist\MonitoringPrices\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "Таблицы\Мониторинг_ТВ_и_акустики_2025_все_магазины.xlsx"; DestDir: "{app}\_internal\Таблицы"; Flags: ignoreversion
+Source: "Таблицы\Мониторинг_ТВ_и_акустики_samsungstore_СПБ.xlsx"; DestDir: "{app}\_internal\Таблицы"; Flags: ignoreversion
+Source: "Таблицы\Мониторинг_смартфоны_планшеты_09_2025_003.xlsx"; DestDir: "{app}\_internal\Таблицы"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"
