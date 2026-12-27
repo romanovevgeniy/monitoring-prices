@@ -1,0 +1,731 @@
+"""Saved GNOME monitors and the run.py event stream."""
+
+import hashlib
+import sqlite3
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gio, GLib, Gtk, Pango, GObject
+from gnome_history import DATABASE, HistoryDialog
+from monitoring_templates import TV_SPB, TEMPLATES
+
+ROOT = Path(__file__).resolve().parent
+PYTHON = ROOT / ".venv/bin/python"
+if not PYTHON.exists():
+    PYTHON = Path(sys.executable)
+
+
+def collect(path, profile, digest, stop, emit):
+    if hashlib.sha256(Path(path).read_bytes()).hexdigest() != digest:
+        raise ValueError("Таблица изменилась. Откройте её заново перед сбором.")
+    cmd = [
+        str(PYTHON),
+        str(ROOT / "run.py"),
+        "--json",
+        "--history-db",
+        str(DATABASE),
+        "--file",
+        path,
+        "--root",
+        profile["root"],
+        "--stop-file",
+        str(stop),
+        "--template",
+        profile["template"],
+    ]
+    if profile["template"] == "all":
+        if not profile["stores"]:
+            raise ValueError("Выберите магазины.")
+        cmd.extend(["--stores", ",".join(profile["stores"])])
+        if profile["links"]:
+            links = Path(profile["links"])
+            if not links.is_file() or links.samefile(path):
+                raise ValueError("Выберите отдельную существующую книгу ссылок.")
+            cmd.extend(["--links", str(links)])
+    if profile.get("retry"):
+        cmd.extend(["--retry-report", profile["retry"]])
+    stream(cmd, emit)
+
+
+def stream(cmd, emit):
+    last = ""
+    with subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    ) as proc:
+        for line in proc.stdout:
+            if line.startswith("@@"):
+                try:
+                    event = json.loads(line[2:])
+                except ValueError:
+                    continue
+                if isinstance(event, dict):
+                    emit(event)
+            elif line.strip():
+                last = line.strip()
+    if proc.returncode:
+        raise RuntimeError(last or f"Код завершения {proc.returncode}")
+
+
+def button(label, callback):
+    widget = Gtk.Button(label=label, valign=Gtk.Align.CENTER)
+    widget.connect("clicked", lambda *_: callback())
+    return widget
+
+
+def box(vertical=False):
+    return Gtk.Box(
+        orientation=Gtk.Orientation.VERTICAL
+        if vertical
+        else Gtk.Orientation.HORIZONTAL,
+        spacing=8,
+        margin_start=12,
+        margin_end=12,
+        margin_top=6,
+        margin_bottom=6,
+    )
+
+
+class Monitor:
+    def __init__(self, window, layout, header, page):
+        self.w = window
+        self.file = Path(GLib.get_user_config_dir()) / "monitoring-prices/gnome.json"
+        self.saved = {}
+        try:
+            records = json.loads(self.file.read_text())
+            for path, p in records.items():
+                if (
+                    isinstance(p, dict)
+                    and all(
+                        isinstance(p.get(k), str)
+                        for k in ("name", "root", "links", "template", "table")
+                    )
+                    and p["template"] in TEMPLATES
+                    and isinstance(p.get("stores"), list)
+                    and all(isinstance(s, str) for s in p["stores"])
+                ):
+                    self.saved[path] = p
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, AttributeError):
+            self.file = None
+        self.split = Adw.OverlaySplitView(
+            content=layout, min_sidebar_width=210, max_sidebar_width=260
+        )
+        window.overlay.set_child(self.split)
+        window.set_size_request(420, 360)
+        bp = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 900sp"))
+        bp.add_setter(self.split, "collapsed", True)
+        window.add_breakpoint(bp)
+        toggle = Gtk.ToggleButton(
+            icon_name="adw-sidebar-symbolic", tooltip_text="Мониторинги"
+        )
+        self.split.bind_property(
+            "show-sidebar",
+            toggle,
+            "active",
+            GObject.BindingFlags.BIDIRECTIONAL | GObject.BindingFlags.SYNC_CREATE,
+        )
+        header.pack_start(toggle)
+        sidebar = Adw.ToolbarView()
+        sidebar.add_top_bar(
+            Adw.HeaderBar(title_widget=Adw.WindowTitle(title="Мониторинги"))
+        )
+        self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        self.list.add_css_class("navigation-sidebar")
+        sidebar.set_content(
+            Gtk.ScrolledWindow(child=self.list, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        )
+        self.sidebar = sidebar
+        self.toggle = toggle
+        self.rebuild()
+        self.controls = box()
+        page.append(self.controls)
+        self.status = Gtk.Label(
+            xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END
+        )
+        self.controls.append(self.status)
+        self.actions = Gtk.MenuButton(
+            icon_name="view-more-symbolic", tooltip_text="Действия с таблицей"
+        )
+        pop = Gtk.Popover()
+        self.actions.set_popover(pop)
+        menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        pop.set_child(menu)
+
+        def action(label, fn):
+            item = button(label, lambda: (pop.popdown(), fn()))
+            item.add_css_class("flat")
+            menu.append(item)
+            return item
+
+        self.nosimo = action("Обновить НОСИМО…", self.confirm_nosimo)
+        self.edit = action("Редактировать ссылки…", self.edit_links)
+        self.fill = action("Подобрать ссылки…", self.confirm_fill)
+        self.copies = action("Создать из шаблона…", self.templates)
+        import gnome_desktop
+
+        menu.append(Gtk.Separator())
+        action("Сочетания клавиш", lambda: gnome_desktop.shortcuts(self.w))
+        action("О приложении", lambda: gnome_desktop.about(self.w))
+        self.actions.set_tooltip_text("Главное меню")
+        self.actions.set_primary(True)
+        self.inhibitor = 0
+        header.pack_end(self.actions)
+
+        self.history = button("История", self.show_history)
+        buttons = Gtk.Box(spacing=6, halign=Gtk.Align.END)
+        self.controls.append(buttons)
+        self.history.set_tooltip_text("История цен (Ctrl+H)")
+        buttons.append(self.history)
+        self.settings = button("Настроить", self.configure)
+        self.settings.set_tooltip_text("Настроить мониторинг (Ctrl+,)")
+        buttons.append(self.settings)
+        self.start = button("Собрать цены", self.launch)
+        self.start.add_css_class("suggested-action")
+        buttons.append(self.start)
+        self.progress = Gtk.ProgressBar(visible=False)
+        page.append(self.progress)
+        self.outputs = box()
+        self.outputs.set_visible(False)
+        page.append(self.outputs)
+        self.stop = None
+        self.update()
+        if not self.saved:
+            self.split.set_show_sidebar(False)
+        self.split.connect(
+            "notify::collapsed",
+            lambda view, _: view.set_show_sidebar(
+                bool(self.saved) and not view.get_collapsed()
+            ),
+        )
+
+    def persist(self, records):
+        if self.file is None:
+            self.w.error(
+                "Не удалось прочитать gnome.json. Проверьте настройки мониторингов."
+            )
+            return False
+        try:
+            self.file.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                dir=self.file.parent, mode="w", encoding="utf-8", delete=False
+            ) as f:
+                json.dump(records, f, ensure_ascii=False, indent=2)
+            Path(f.name).replace(self.file)
+        except OSError as exc:
+            self.w.error(str(exc))
+            return False
+        if records and not self.saved and not self.split.get_collapsed():
+            self.split.set_show_sidebar(True)
+        self.saved = records
+        self.rebuild()
+        return True
+
+    def rebuild(self):
+        while self.list.get_first_child():
+            self.list.remove(self.list.get_first_child())
+        self.toggle.set_visible(bool(self.saved))
+        self.split.set_sidebar(self.sidebar if self.saved else None)
+        for path, p in self.saved.items():
+            row = Adw.ActionRow(
+                title=p["name"],
+                subtitle=p["table"],
+                title_lines=2,
+                use_markup=False,
+                activatable=True,
+                tooltip_text=path,
+            )
+            row.connect("activated", lambda _, file=path: self.open(file))
+            remove = Gtk.Button(
+                icon_name="list-remove-symbolic",
+                tooltip_text="Убрать из списка без удаления файла",
+                valign=Gtk.Align.CENTER,
+                css_classes=["flat"],
+            )
+            remove.connect("clicked", lambda _, file=path: self.forget(file))
+            row.add_suffix(remove)
+            self.list.append(row)
+
+    def forget(self, path):
+        if (
+            self.persist({k: v for k, v in self.saved.items() if k != path})
+            and path == self.w.path
+        ):
+            self.update()
+
+    def open(self, path):
+        if self.w.busy:
+            return
+        if self.split.get_collapsed():
+            self.split.set_show_sidebar(False)
+        if self.w.edits:
+            self.w.confirm(lambda: self.w.load(path))
+        else:
+            self.w.load(path)
+
+    def show_history(self):
+        try:
+            HistoryDialog(self.w.path, self.w.data).present(self.w)
+        except (sqlite3.Error, ValueError, OSError) as exc:
+            self.w.error(f"Не удалось открыть историю. {exc}")
+
+    def update(self):
+        self.history.set_sensitive(not self.w.busy)
+        w = self.w
+        profile = self.saved.get(w.path)
+        for item in (self.edit, self.fill):
+            item.set_visible(bool(profile and profile["template"] == "all"))
+        self.nosimo.set_visible(bool(w.path))
+        for item in (self.nosimo, self.edit, self.fill, self.copies):
+            item.set_sensitive(not w.busy and not w.edits)
+        self.settings.set_sensitive(not w.busy and not w.edits)
+        self.start.set_sensitive(not w.busy and not w.edits and bool(profile))
+        self.list.set_sensitive(not w.busy)
+        if not profile:
+            self.message("Настройте сбор цен")
+
+    def message(self, text):
+        self.status.set_text(text)
+        self.status.set_tooltip_text(text)
+
+    def loaded(self):
+        p = self.saved.get(self.w.path)
+        self.outputs.set_visible(False)
+        if p:
+            self.message(TEMPLATES[p["template"]])
+        self.update()
+
+    def templates(self):
+        from gnome_files import templates
+
+        templates(self.w)
+
+    def edit_links(self):
+        from gnome_files import LinksDialog
+
+        LinksDialog(self.w, self.saved[self.w.path])
+
+    def confirm_fill(self):
+        dialog = Adw.AlertDialog(
+            heading="Подобрать ссылки?",
+            body="Программа синхронизирует артикулы и заполнит пустые ячейки выбранных магазинов в файле ссылок. Указанные ссылки и отметки «-» сохранятся. Понадобится Chrome.",
+        )
+        dialog.add_response("cancel", "Отмена")
+        dialog.add_response("fill", "Подобрать")
+        dialog.set_close_response("cancel")
+        dialog.connect(
+            "response", lambda _, r: self.launch("links") if r == "fill" else None
+        )
+        dialog.present(self.w)
+
+    def configure(self):
+        w = self.w
+        source = w.source
+        path = w.path
+        keys = [c["key"] for c in source["columns"]]
+        profile = self.saved.get(path, {})
+        opts = {"root": profile.get("root", ""), "links": profile.get("links", "")}
+        dialog = Adw.PreferencesDialog(title="Настройки мониторинга")
+        page = Adw.PreferencesPage()
+        dialog.add(page)
+        files = Adw.PreferencesGroup(title="Мониторинг")
+        page.add(files)
+        name = Adw.EntryRow(title="Название", text=profile.get("name", Path(path).stem))
+        files.add(name)
+        apply = button("Сохранить мониторинг", lambda: save())
+        apply.add_css_class("suggested-action")
+
+        def picker(key, title):
+            row = Adw.ActionRow(
+                title=title,
+                subtitle=opts[key] or "Не выбрано",
+                use_markup=False,
+                subtitle_lines=2,
+                activatable=True,
+            )
+            row.add_suffix(Gtk.Image(icon_name="folder-open-symbolic"))
+
+            def select(*_):
+                chooser = Gtk.FileDialog(title=title)
+
+                def finish(obj, result):
+                    try:
+                        file = (
+                            obj.select_folder_finish
+                            if key == "root"
+                            else obj.open_finish
+                        )(result)
+                    except GLib.Error as exc:
+                        if not exc.matches(
+                            Gtk.DialogError.quark(), Gtk.DialogError.DISMISSED
+                        ):
+                            dialog.add_toast(Adw.Toast(title=str(exc)))
+                        return
+                    value = file.get_path()
+                    if not value or (
+                        key == "links"
+                        and (not value.lower().endswith(".xlsx") or value == path)
+                    ):
+                        dialog.add_toast(
+                            Adw.Toast(
+                                title="Выберите локальную папку или отдельную книгу .xlsx"
+                            )
+                        )
+                        return
+                    opts[key] = value
+                    row.set_subtitle(value)
+                    validate()
+
+                (chooser.select_folder if key == "root" else chooser.open)(
+                    w, None, finish
+                )
+
+            row.connect("activated", select)
+            files.add(row)
+            return row
+
+        picker("root", "Папка результатов")
+        choices = [source["template"]]
+        if source["table"] == "ТВ" and choices == ["all"]:
+            choices.append(TV_SPB)
+        template = Adw.ComboRow(
+            title="Шаблон",
+            model=Gtk.StringList.new([TEMPLATES[k] for k in choices]),
+            sensitive=len(choices) > 1,
+        )
+        files.add(template)
+        if profile.get("template") in choices:
+            template.set_selected(choices.index(profile["template"]))
+        links = picker("links", "Файл ссылок Excel")
+
+        def create_links():
+            from gnome_files import save_new, request
+
+            def ready(path):
+                opts["links"] = path
+                links.set_subtitle(path)
+                validate()
+
+            filename = (
+                "links_tv.xlsx" if source["table"] == "ТВ" else "links_smart.xlsx"
+            )
+            save_new(
+                w,
+                filename,
+                lambda target: request("create", source=path, destination=target),
+                ready,
+            )
+
+        create = button("Создать файл ссылок…", create_links)
+        files.add(create)
+        awake = Adw.SwitchRow(
+            title="Не засыпать во время сбора цен", active=bool(profile.get("awake"))
+        )
+        files.add(awake)
+        group = Adw.PreferencesGroup(
+            title="Магазины",
+            description="Для сбора нужен Google Chrome. Для смартфонов ссылки М.Видео обновляются в выбранном файле.",
+        )
+        page.add(group)
+        switches = {}
+        city = Adw.SwitchRow(
+            title="Подтверждаю выбор города",
+            subtitle="Каталог samsungstore. Учитывать только цены для Санкт-Петербурга.",
+            active=profile.get("template") == TV_SPB,
+        )
+        files.add(city)
+
+        def validate(*_):
+            spb = choices[template.get_selected()] == TV_SPB
+            group.set_visible(not spb)
+            links.set_visible(not spb)
+            create.set_visible(not spb)
+            city.set_visible(spb)
+            ready = (
+                city.get_active()
+                if spb
+                else bool(
+                    opts["links"] and any(s.get_active() for s in switches.values())
+                )
+            )
+            apply.set_sensitive(
+                bool(name.get_text().strip() and opts["root"] and ready)
+            )
+
+        for c in source["columns"]:
+            s = Adw.SwitchRow(
+                title=c["name"], active=c["key"] in profile.get("stores", keys)
+            )
+            switches[c["key"]] = s
+            group.add(s)
+            s.connect("notify::active", validate)
+        template.connect("notify::selected", validate)
+        city.connect("notify::active", validate)
+        name.connect("changed", validate)
+
+        def save():
+            p = dict(
+                opts,
+                name=name.get_text().strip(),
+                awake=awake.get_active(),
+                table=source["table"],
+                template=choices[template.get_selected()],
+                stores=[key for key, s in switches.items() if s.get_active()],
+            )
+            dialog.close()
+            w.load(path, profile=p)
+
+        actions = Adw.PreferencesGroup()
+        actions.add(apply)
+        page.add(actions)
+        validate()
+        dialog.present(w)
+
+    def confirm_nosimo(self):
+        dialog = Adw.AlertDialog(
+            heading="Обновить цены НОСИМО?",
+            body=(
+                f"В книге «{Path(self.w.path).name}» цены из 1С заменятся ценами galaxystore.ru, даже для товаров не в наличии. "
+                "Если карточки нет на сайте, запишется «-». При ошибке останется прежняя цена. "
+                "Перед записью программа создаст резервную копию."
+            ),
+            body_use_markup=False,
+        )
+        dialog.add_response("cancel", "Отмена")
+        dialog.add_response("update", "Обновить")
+        dialog.set_close_response("cancel")
+        dialog.set_response_appearance("update", Adw.ResponseAppearance.SUGGESTED)
+        dialog.connect(
+            "response",
+            lambda _, answer: self.launch("nosimo") if answer == "update" else None,
+        )
+        dialog.present(self.w)
+
+    def launch(self, operation="prices", retry=None):
+        w = self.w
+        if self.stop:
+            try:
+                self.stop.touch()
+            except OSError as exc:
+                w.error(str(exc))
+                return
+            self.start.set_sensitive(False)
+            self.message("Остановка и сохранение…")
+            return
+        if (
+            w.busy
+            or w.edits
+            or not w.path
+            or (operation != "nosimo" and w.path not in self.saved)
+        ):
+            return
+        profile = dict(self.saved.get(w.path, {}))
+        if retry:
+            profile["retry"] = retry
+        if operation == "links":
+            supported = [
+                key
+                for key in profile["stores"]
+                if key in ("mvideo", "dns", "mts", "samsungstore")
+            ]
+            if not supported:
+                w.error("Для выбранных магазинов подбор ссылок не требуется.")
+                return
+        self.operation = operation
+        self.changed = 0
+        folder = tempfile.TemporaryDirectory()
+        self.stop = Path(folder.name) / "stop"
+        w.busy = True
+        w.open_button.set_sensitive(False)
+        w.view.set_sensitive(False)
+        self.update()
+        self.start.set_label("Остановить")
+        self.start.remove_css_class("suggested-action")
+        self.start.set_sensitive(True)
+        self.progress.set_fraction(0)
+        self.progress.set_visible(True)
+        self.report = None
+        self.outputs.set_visible(False)
+        while self.outputs.get_first_child():
+            self.outputs.remove(self.outputs.get_first_child())
+        self.message("Подготовка…")
+        self.missing = 0
+        self.terminal = ""
+        self.failure = ""
+        self.notice = ""
+        self.stopped = False
+        if profile.get("awake") and operation == "prices":
+            self.inhibitor = w.get_application().inhibit(
+                w,
+                Gtk.ApplicationInhibitFlags.SUSPEND | Gtk.ApplicationInhibitFlags.IDLE,
+                "Сбор цен",
+            )
+            if not self.inhibitor:
+                w.overlay.add_toast(
+                    Adw.Toast(title="Не удалось заблокировать переход в сон")
+                )
+        args = (w.path, profile, w.data["fingerprint"], self.stop)
+
+        def run():
+            error = ""
+            try:
+
+                def emit(event):
+                    GLib.idle_add(self.event, event)
+
+                path, profile, digest, stop = args
+                if operation == "nosimo":
+                    stream(
+                        [
+                            PYTHON,
+                            ROOT / "nosimo.py",
+                            "--file",
+                            path,
+                            "--json",
+                            "--stop-file",
+                            stop,
+                            "--fingerprint",
+                            digest,
+                        ],
+                        emit,
+                    )
+                elif operation == "links":
+                    links = Path(profile["links"])
+                    if not links.is_file() or links.samefile(path):
+                        raise ValueError("Выберите отдельную книгу ссылок.")
+                    if hashlib.sha256(Path(path).read_bytes()).hexdigest() != digest:
+                        raise ValueError(
+                            "Исходная таблица изменилась. Откройте её заново."
+                        )
+                    from gnome_files import request
+
+                    request("links", path=str(links), sheet=profile["table"])
+                    stream(
+                        [
+                            PYTHON,
+                            ROOT / "fill_links.py",
+                            "--file",
+                            path,
+                            "--links",
+                            links,
+                            "--stores",
+                            ",".join(supported),
+                            "--only-empty",
+                            "--json",
+                            "--stop-file",
+                            stop,
+                        ],
+                        emit,
+                    )
+                    if stop.exists():
+                        emit({"type": "stopped"})
+                else:
+                    collect(*args, emit)
+            except Exception as exc:
+                error = str(exc)
+            GLib.idle_add(self.finish, folder, error)
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def output(self, label, path):
+        def show():
+            try:
+                Gio.AppInfo.launch_default_for_uri(Path(path).as_uri(), None)
+            except (ValueError, GLib.Error) as exc:
+                self.w.error(str(exc))
+
+        self.outputs.append(button(label, show))
+        self.outputs.set_visible(True)
+
+    def event(self, e):
+        kind = e.get("type")
+        if kind in ("plan", "item"):
+            done, total = e.get("done", 0), e["total"]
+            self.progress.set_fraction(min(1, done / max(1, total)))
+            if self.start.get_sensitive():
+                self.message(
+                    f"{done} из {total}  {e.get('store', '')}  {e.get('article', '')}"
+                )
+        elif kind == "antibot" and e["active"]:
+            self.message("Проверьте окно браузера · " + e["site"])
+        elif kind == "stopped":
+            self.stopped = True
+        elif kind == "saved":
+            self.changed = e["changed"]
+            if self.operation != "prices":
+                return
+            self.report = e["path"]
+            self.preview = button("Отчёт", lambda: self.w.show_report(self.report))
+            self.preview.set_sensitive(False)
+            self.outputs.append(self.preview)
+            self.output("Excel", e["path"])
+            self.message("Подготовка отчёта…")
+        elif kind == "screenshot":
+            self.output("PNG", e["path"])
+        elif kind == "missing_links":
+            self.missing = len(e["items"])
+        elif kind == "notice":
+            self.notice = e["message"]
+        elif kind == "summary":
+            if self.operation != "prices":
+                self.terminal = (
+                    "НОСИМО" if self.operation == "nosimo" else "Ссылки"
+                ) + f" · изменено: {self.changed} · ошибок: {e['errors']}"
+                return
+            self.terminal = f"Сбор завершён · ошибок: {e['errors']}"
+            if self.missing:
+                self.terminal += f" · без ссылок: {self.missing}"
+            self.output("Журнал", e["log"])
+        elif kind == "nothing":
+            self.failure = e.get(
+                "message"
+            ) or "Нет заданий. Проверьте ссылки и магазины. " + e.get("links", "")
+        elif kind == "failure":
+            self.failure = (
+                e["message"] + " " + e.get("action", "") + "\n" + e.get("detail", "")
+            )
+
+    def finish(self, folder, error):
+        self.stop = None
+        folder.cleanup()
+        w = self.w
+        if self.inhibitor:
+            w.get_application().uninhibit(self.inhibitor)
+            self.inhibitor = 0
+        if self.report:
+            self.preview.set_sensitive(True)
+        w.busy = False
+        w.open_button.set_sensitive(True)
+        w.view.set_sensitive(True)
+        self.progress.set_visible(False)
+        self.start.set_label("Собрать цены")
+        self.start.add_css_class("suggested-action")
+        self.update()
+        failure = self.failure or error
+        title = "Сбор остановлен" if self.stopped else self.terminal
+        if failure or not title:
+            title = "Сбор не завершён"
+            w.error(failure or "Нет итогового события от сборщика.")
+        elif self.notice:
+            title = "Сбор завершён с предупреждением"
+            w.error(self.notice)
+        self.message(title)
+        if self.operation == "nosimo" and not failure:
+            w.load(w.path, completion=title)
+        if not w.is_active():
+            note = Gio.Notification.new(title)
+            note.set_body(self.saved.get(w.path, {}).get("name", Path(w.path).name))
+            w.get_application().send_notification("collection", note)

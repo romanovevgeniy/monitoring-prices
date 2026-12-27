@@ -55,13 +55,14 @@ def links_file(root, table_name, legacy=None):
     return path
 
 
-def snapshot_links(root, table_name):
+def snapshot_links(root, table_name, source=None):
     """Копия файла ссылок в папку дня: по каким ссылкам собирались цены (повторный запуск в тот же день — обновляет)."""
-    src = links_file(root, table_name)
+    src = Path(source) if source else links_file(root, table_name)
     if src.exists():
         dst = day_dir(root) / LINKS_DIR / src.name
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, dst)
+        if src.resolve() != dst.resolve():
+            shutil.copy2(src, dst)
         return dst
 
 

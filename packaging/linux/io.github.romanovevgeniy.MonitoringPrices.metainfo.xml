@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.romanovevgeniy.MonitoringPrices</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <name>Price Monitoring</name>
+  <name xml:lang="ru">Мониторинг цен</name>
+  <summary>Compare store prices for Samsung devices with your Excel workbook</summary>
+  <summary xml:lang="ru">Сравнение цен магазинов с ценами НОСИМО из Excel</summary>
+  <description>
+    <p>Open an Excel workbook, select stores and collect prices for Samsung TVs, phones and tablets. Review price changes between runs and retry failed checks.</p>
+    <p xml:lang="ru">Откройте таблицу Excel, выберите магазины и соберите цены на телевизоры, смартфоны и планшеты Samsung. Сравните цены за два запуска и повторите проверки, которые завершились ошибкой.</p>
+  </description>
+  <launchable type="desktop-id">io.github.romanovevgeniy.MonitoringPrices.desktop</launchable>
+  <url type="homepage">https://github.com/romanovevgeniy/monitoring-prices</url>
+  <categories><category>Office</category></categories>
+  <provides><mediatype>application/vnd.openxmlformats-officedocument.spreadsheetml.sheet</mediatype></provides>
+</component>

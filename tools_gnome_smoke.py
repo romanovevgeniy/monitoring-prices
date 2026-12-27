@@ -1,0 +1,306 @@
+import tempfile
+import os
+
+config_dir = tempfile.TemporaryDirectory()
+os.environ["XDG_CONFIG_HOME"] = config_dir.name
+os.environ["XDG_DATA_HOME"] = config_dir.name
+from desktop_gnome import Adw, Gio, GLib, Gtk, Path, Window, workbook
+import shutil, time
+
+app = Adw.Application(
+    application_id="io.github.romanovevgeniy.Test",
+    flags=Gio.ApplicationFlags.NON_UNIQUE,
+)
+app.register()
+w = Window(app)
+
+
+def spin():
+    end = time.monotonic() + 0.4
+    deadline = end + 10
+    while time.monotonic() < end or w.busy:
+        assert time.monotonic() < deadline
+        GLib.MainContext.default().iteration(False)
+        time.sleep(0.001)
+
+
+def entries(widget, kind=Gtk.Entry):
+    if isinstance(widget, kind):
+        yield widget
+    child = widget.get_first_child()
+    while child:
+        yield from entries(child, kind)
+        child = child.get_next_sibling()
+
+
+with tempfile.TemporaryDirectory() as d:
+    f = Path(d) / "Тест.xlsx"
+    shutil.copy(next(Path("Таблицы").glob("*СПБ*")), f)
+    import gnome_desktop
+
+    w.present()
+    assert gnome_desktop.open_files(w, [Gio.File.new_for_path(str(f))])
+    spin()
+    assert w.path == str(f)
+    w.set_default_size(440, 620)
+    spin()
+    assert w.open_button.get_icon_name() == "document-open-symbolic"
+    assert w.monitor.split.get_collapsed()
+    w.set_default_size(1030, 700)
+    spin()
+    assert w.open_button.get_label() == "Открыть…"
+    assert w.monitor.settings.get_label() == "Настроить"
+    w.lookup_action("shortcuts").activate(None)
+    spin()
+    assert w.get_visible_dialog().get_title() == "Сочетания клавиш"
+    w.get_visible_dialog().close()
+    spin()
+    gnome_desktop.about(w)
+    spin()
+    assert isinstance(w.get_visible_dialog(), Adw.AboutDialog)
+    w.get_visible_dialog().close()
+    spin()
+    from gnome_files import request, copy_template
+    from unittest.mock import patch
+
+    def fake_nosimo(cmd, emit):
+        assert "nosimo.py" in str(cmd[1])
+        emit(dict(type="saved", changed=0, path=str(f)))
+        emit(dict(type="summary", errors=0))
+
+    with patch("gnome_monitor.stream", fake_nosimo):
+        w.monitor.launch("nosimo")
+        spin()
+        assert "НОСИМО" in w.monitor.status.get_text()
+    first = w.data["rows"][0]
+    article_button = next(
+        b for b in entries(w.view, Gtk.Button) if b.get_label() == first["article"]
+    )
+    article_button.emit("clicked")
+    spin()
+    product = w.get_visible_dialog()
+    assert product.article == first["article"] and not product.series
+    assert product.base == int(first["base"]) * 100
+    product.close()
+    spin()
+    w.monitor.templates()
+    spin()
+    w.get_visible_dialog().close()
+    spin()
+    r = w.data["rows"][12]
+    w.search.set_text(r["article"])
+    spin()
+    e = next((e for e in entries(w.view) if e.source == r))
+    e.set_text("12345")
+    w.mode.set_selected(2)
+    spin()
+    assert w.edits == {r["row"]: "12345"}, w.edits
+    w.save()
+    spin()
+    assert w.data["rows"][12]["base"] == "12345"
+    w.mode.set_selected(0)
+    w.search.set_text("")
+    spin()
+    try:
+        workbook(f, dict(fingerprint="bad", edits=[]))
+    except ValueError as ex:
+        assert "изменена" in str(ex)
+    else:
+        raise AssertionError
+    w.monitor.configure()
+    spin()
+    w.get_visible_dialog().close()
+    spin()
+    import subprocess
+    import gnome_monitor
+
+    phone = Path(d) / "Телефоны.xlsx"
+    copy_template(next(Path("Таблицы").glob("*смартфоны*")), phone)
+    links = Path(d) / "Выбранные.xlsx"
+    subprocess.run(
+        [
+            gnome_monitor.PYTHON,
+            "-c",
+            """
+from openpyxl import Workbook
+import sys
+book=Workbook()
+book.active.title='Смартфоны'
+book.active.append(['Артикул','Модель','М.Видео','DNS','МТС'])
+book.active.append([sys.argv[2],None,None,None,'-'])
+book.save(sys.argv[1])
+""",
+            links,
+            workbook(phone)["rows"][0]["article"],
+        ],
+        check=True,
+    )
+    profile = dict(
+        name="Телефоны",
+        root=d,
+        links=str(links),
+        table="Смартфоны",
+        stores=["mts"],
+        template="all",
+    )
+    w.load(phone, profile=profile)
+    spin()
+    assert len(w.data["columns"]) == 1 and w.data["columns"][0]["key"] == "mts"
+    w.monitor.show_history()
+    spin()
+    assert not w.get_visible_dialog().runs
+    w.get_visible_dialog().close()
+    spin()
+    created = Path(d) / "new.xlsx"
+    request("create", source=str(phone), destination=str(created))
+    assert request("links", path=str(created), sheet="Смартфоны")["rows"]
+    w.monitor.edit_links()
+    spin()
+    dialog = w.get_visible_dialog()
+    for _ in range(12):
+        if not dialog.pending:
+            break
+        spin()
+    assert not dialog.pending
+    dialog.entry.set_text("https://example.org/item")
+    dialog.save()
+    for _ in range(12):
+        if not dialog.pending:
+            break
+        spin()
+    assert not dialog.pending
+    assert (
+        request("links", path=str(links), sheet="Смартфоны")["rows"][0][4]
+        == "https://example.org/item"
+    )
+    w.monitor.launch()
+    spin()
+    print(w.monitor.status.get_text(), w.monitor.failure)
+    assert w.monitor.terminal and not w.monitor.failure
+    w.show_report(w.monitor.report)
+    spin()
+    dialog = w.get_visible_dialog()
+    assert isinstance(dialog.get_child().get_content(), Gtk.Box)
+    dialog.close()
+    spin()
+    assert (
+        next(Path(d).glob("*/Ссылки/Выбранные.xlsx")).read_bytes() == links.read_bytes()
+    )
+    assert next(Path(d).glob("*/Смартфоны/Телефоны.xlsx")).is_file()
+    assert next(Path(d).glob("*/Логи/*.csv")).is_file()
+    w.monitor.show_history()
+    spin()
+    dialog = w.get_visible_dialog()
+    assert dialog.single and dialog.model.get_n_items() == 99
+    dialog.close()
+    spin()
+    from price_history import save_snapshot
+
+    # Two synthetic price observations exercise the comparison UI without network access.
+    for amount in (12345, 11990):
+        save_snapshot(
+            gnome_monitor.DATABASE,
+            dict(
+                source=str(phone),
+                table="Смартфоны",
+                template="all",
+                records=[
+                    dict(
+                        article="TEST",
+                        store="mts",
+                        value=amount,
+                        status="ok",
+                        checkedAt="2026-01-01T12:00:00+07:00",
+                    )
+                ],
+            ),
+            {"mts": [("Смартфоны", 2, "TEST")]},
+            "done",
+        )
+    w.monitor.show_history()
+    spin()
+    dialog = w.get_visible_dialog()
+    assert dialog.model.get_item(0).delta == -35500
+    dialog.threshold.set_selected(2)
+    assert dialog.model.get_n_items() == 0
+    dialog.threshold.set_selected(1)
+    assert dialog.model.get_n_items() == 1
+    dialog.threshold.set_selected(0)
+    from gnome_product import ProductDialog
+
+    spin()
+    article_button = next(
+        b for b in entries(dialog, Gtk.Button) if b.get_label() == "TEST"
+    )
+    article_button.emit("clicked")
+    spin()
+    product = w.get_visible_dialog()
+    assert isinstance(product, ProductDialog)
+    assert len(product.chart.xs) == 2
+    assert product.base is None
+    product.period.set_selected(0)
+    assert product.series["mts"][-1].amount == 1199000
+    product.close()
+    spin()
+    dialog.mode.set_selected(3)
+    assert dialog.model.get_n_items() == 0
+    dialog.mode.set_selected(2)
+    assert dialog.model.get_n_items() == 1
+    dialog.old.set_selected(0)
+    assert dialog.model.get_n_items() == 0
+    dialog.close()
+    spin()
+
+    def fake_links(cmd, emit):
+        assert "fill_links.py" in str(cmd[1])
+        assert "--only-empty" in cmd and cmd[cmd.index("--stores") + 1] == "mts"
+        emit(dict(type="saved", changed=0, path=str(links)))
+        emit(dict(type="summary", errors=0))
+
+    with patch("gnome_monitor.stream", fake_links):
+        w.monitor.launch("links")
+        spin()
+        assert "Ссылки" in w.monitor.status.get_text()
+
+    other = Window(app)
+    other.present()
+    w.close()
+    w = other
+    assert w.monitor.saved[str(phone)] == profile
+    w.monitor.open(str(phone))
+    spin()
+    assert w.monitor.start.get_sensitive()
+    assert [col["key"] for col in w.data["columns"]] == ["mts"]
+
+    def wait_for_stop(path, settings, digest, stop, emit):
+        deadline = time.monotonic() + 3
+        while not stop.exists():
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        emit({"type": "stopped", "done": 0, "total": 1})
+
+    with patch.object(gnome_monitor, "stream") as command:
+        report = str(next(Path(d).glob("*/Смартфоны/Телефоны.xlsx")))
+        gnome_monitor.collect(
+            str(phone),
+            dict(profile, retry=report),
+            w.data["fingerprint"],
+            Path(d) / "stop",
+            lambda event: None,
+        )
+        assert command.call_args.args[0][-2:] == ["--retry-report", report]
+    w.monitor.saved[str(phone)]["awake"] = True
+    with (
+        patch.object(gnome_monitor, "collect", wait_for_stop),
+        patch.object(app, "inhibit", return_value=123) as inhibit,
+        patch.object(app, "uninhibit") as release,
+    ):
+        w.monitor.launch()
+        assert w.busy and not w.view.get_sensitive()
+        w.monitor.launch()
+        spin()
+        inhibit.assert_called_once()
+        release.assert_called_once_with(123)
+        assert w.monitor.stopped and w.view.get_sensitive()
+        assert w.monitor.status.get_text() == "Сбор остановлен"
+    w.close()

@@ -450,18 +450,26 @@ async def main(args):
                    write_table(t, dst if dst.exists() else (getattr(args,"retry_report",None) or src), dst, results[t["name"]], base_src_path=src))
         print(f"Сохранено: {dst}  (изменено ячеек: {changed})")
         try:
-            write_run_report(t,src,dst,jobs,outcomes_by_item,previous_source=getattr(args,'retry_report',None))
+            report = write_run_report(t,src,dst,jobs,outcomes_by_item,previous_source=getattr(args,'retry_report',None))
         except Exception as error:
             # Старые метаданные не должны подтверждать новый файл, если их запись сорвалась.
             from result_quality import report_path
             report_path(dst).unlink(missing_ok=True)
             emit('notice',message='Таблица сохранена, но актуальность цен не подтверждена: '+str(error))
+        else:
+            if getattr(args, "history_db", None):
+                try:
+                    from price_history import save_snapshot
+                    state = "stopped" if stopped else "partial" if task_errors else "done"
+                    save_snapshot(args.history_db, report, jobs, state)
+                except Exception as error:
+                    emit("notice", message="Excel сохранён, но запись истории не удалась. " + str(error))
         emit("saved", table=t["name"], path=str(dst), changed=changed)
         png = layout.screenshot_path(args.root, t["name"]) if args.root else out / "Скриншоты" / f"{dst.stem}.png"
         if args.root and spb:
             png = png.with_name("ТВ — samsungstore СПБ.png")
         if args.root and not spb:
-            layout.snapshot_links(args.root, t["name"])
+            layout.snapshot_links(args.root, t["name"], args.links)
         try:
             await screenshot(dst, png)
             print(f"Скриншот: {png}")
@@ -537,6 +545,7 @@ def parse_args():
     p.add_argument("--no-links-refresh", action="store_true",
                    help="смартфоны: не обновлять ссылки М.Видео перед сбором цен")
     p.add_argument("--json", action="store_true", help="события прогресса для приложения")
+    p.add_argument("--history-db", help="Локальная база SQLite для сравнения запусков")
     p.add_argument("--stop-file", help="если файл появится — остановиться и сохранить собранное")
     a = p.parse_args()
     unknown = set(a.stores or []) - set(STORES)

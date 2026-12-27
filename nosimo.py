@@ -7,6 +7,7 @@
 Меняются только значения ячеек колонки НОСИМО; перед записью — копия файла в «Резервные копии таблиц».
 """
 import argparse
+import hashlib
 import asyncio
 import random
 import shutil
@@ -43,6 +44,9 @@ async def galaxystore_price(client, article):
 
 async def update(args):
     path = Path(args.file).expanduser()
+    original = hashlib.sha256(path.read_bytes()).hexdigest()
+    if getattr(args, "fingerprint", None) and args.fingerprint != original:
+        raise ValueError("Таблица изменилась. Откройте её заново.")
     table = detect_table(path)
     if not table:
         sys.exit(f"Не удалось определить тип таблицы по заголовкам: {path}")
@@ -82,9 +86,11 @@ async def update(args):
 
     changed = [(r, v) for r, v in changes.items() if ws[f"{col}{r}"].value != v]
     if changed:
+        if hashlib.sha256(path.read_bytes()).hexdigest() != original:
+            raise ValueError("Таблица изменилась во время загрузки. Цены НОСИМО не записаны.")
         backup_dir = path.parent / "Резервные копии таблиц"
         backup_dir.mkdir(exist_ok=True)
-        backup = backup_dir / f"{path.stem} {datetime.now():%Y-%m-%d %H-%M-%S}{path.suffix}"
+        backup = backup_dir / f"{path.stem} {datetime.now():%Y-%m-%d %H-%M-%S-%f}{path.suffix}"
         shutil.copy2(path, backup)
         print(f"Резервная копия: {backup}")
         for r, v in changed:
@@ -99,6 +105,7 @@ async def update(args):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Цены НОСИМО с galaxystore.ru в колонку НОСИМО таблицы")
     ap.add_argument("--file", required=True)
+    ap.add_argument("--fingerprint", help="Ожидаемая версия исходной таблицы")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--stop-file", help="если файл появится — остановиться и сохранить собранное")
     a = ap.parse_args()
