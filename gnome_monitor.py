@@ -4,8 +4,6 @@ import hashlib
 import sqlite3
 import json
 from pathlib import Path
-import subprocess
-import sys
 import tempfile
 import threading
 
@@ -17,66 +15,8 @@ from gi.repository import Adw, Gio, GLib, Gtk, Pango, GObject
 from gnome_history import DATABASE, HistoryDialog
 from monitoring_templates import TV_SPB, TEMPLATES
 
-ROOT = Path(__file__).resolve().parent
-PYTHON = ROOT / ".venv/bin/python"
-if not PYTHON.exists():
-    PYTHON = Path(sys.executable)
-
-
-def collect(path, profile, digest, stop, emit):
-    if hashlib.sha256(Path(path).read_bytes()).hexdigest() != digest:
-        raise ValueError("Таблица изменилась. Откройте её заново перед сбором.")
-    cmd = [
-        str(PYTHON),
-        str(ROOT / "run.py"),
-        "--json",
-        "--history-db",
-        str(DATABASE),
-        "--file",
-        path,
-        "--root",
-        profile["root"],
-        "--stop-file",
-        str(stop),
-        "--template",
-        profile["template"],
-    ]
-    if profile["template"] == "all":
-        if not profile["stores"]:
-            raise ValueError("Выберите магазины.")
-        cmd.extend(["--stores", ",".join(profile["stores"])])
-        if profile["links"]:
-            links = Path(profile["links"])
-            if not links.is_file() or links.samefile(path):
-                raise ValueError("Выберите отдельную существующую книгу ссылок.")
-            cmd.extend(["--links", str(links)])
-    if profile.get("retry"):
-        cmd.extend(["--retry-report", profile["retry"]])
-    stream(cmd, emit)
-
-
-def stream(cmd, emit):
-    last = ""
-    with subprocess.Popen(
-        cmd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    ) as proc:
-        for line in proc.stdout:
-            if line.startswith("@@"):
-                try:
-                    event = json.loads(line[2:])
-                except ValueError:
-                    continue
-                if isinstance(event, dict):
-                    emit(event)
-            elif line.strip():
-                last = line.strip()
-    if proc.returncode:
-        raise RuntimeError(last or f"Код завершения {proc.returncode}")
+from gnome_jobs import ROOT, PYTHON, collect, stream
+from gnome_schedule import save_profiles, TIME
 
 
 def button(label, callback):
@@ -113,6 +53,13 @@ class Monitor:
                         for k in ("name", "root", "links", "template", "table")
                     )
                     and p["template"] in TEMPLATES
+                    and (
+                        p.get("daily") is None
+                        or isinstance(p.get("daily"), str)
+                        and TIME.fullmatch(p["daily"])
+                    )
+                    and type(p.get("alert", 0)) is int
+                    and 0 <= p.get("alert", 0) <= 100
                     and isinstance(p.get("stores"), list)
                     and all(isinstance(s, str) for s in p["stores"])
                 ):
@@ -214,20 +161,12 @@ class Monitor:
 
     def persist(self, records):
         if self.file is None:
-            self.w.error(
+            raise ValueError(
                 "Не удалось прочитать gnome.json. Проверьте настройки мониторингов."
             )
-            return False
-        try:
-            self.file.parent.mkdir(parents=True, exist_ok=True)
-            with tempfile.NamedTemporaryFile(
-                dir=self.file.parent, mode="w", encoding="utf-8", delete=False
-            ) as f:
-                json.dump(records, f, ensure_ascii=False, indent=2)
-            Path(f.name).replace(self.file)
-        except OSError as exc:
-            self.w.error(str(exc))
-            return False
+        save_profiles(self.file, self.saved, records)
+
+    def apply_profiles(self, records):
         if records and not self.saved and not self.split.get_collapsed():
             self.split.set_show_sidebar(True)
         self.saved = records
@@ -242,7 +181,8 @@ class Monitor:
         for path, p in self.saved.items():
             row = Adw.ActionRow(
                 title=p["name"],
-                subtitle=p["table"],
+                subtitle=p["table"]
+                + (f" · ежедневно {p['daily']}" if p.get("daily") else ""),
                 title_lines=2,
                 use_markup=False,
                 activatable=True,
@@ -260,11 +200,27 @@ class Monitor:
             self.list.append(row)
 
     def forget(self, path):
-        if (
-            self.persist({k: v for k, v in self.saved.items() if k != path})
-            and path == self.w.path
-        ):
+        from gnome_files import background
+
+        if self.w.busy:
+            return
+        records = {k: v for k, v in self.saved.items() if k != path}
+        self.w.busy = True
+        self.w.get_content().set_sensitive(False)
+
+        def done(_, error):
+            self.w.busy = False
+            self.w.get_content().set_sensitive(True)
+            if error:
+                self.w.error(error)
+                return
+            self.apply_profiles(records)
             self.update()
+            if path == self.w.path:
+                self.outputs.set_visible(False)
+                self.w.heading.set_title(Path(path).name)
+
+        background(lambda: self.persist(records), done)
 
     def open(self, path):
         if self.w.busy:
@@ -448,7 +404,38 @@ class Monitor:
         )
         files.add(city)
 
+        automation = Adw.PreferencesGroup(
+            title="Автоматизация",
+            description="Сбор по местному времени в сеансе пользователя. Chrome может потребовать подтверждения. При закрытом окне используются сохранённые данные.",
+        )
+        page.add(automation)
+        daily = Adw.SwitchRow(
+            title="Собирать цены ежедневно", active=bool(profile.get("daily"))
+        )
+        at = Adw.EntryRow(
+            title="Время сбора (ЧЧ:ММ)", text=profile.get("daily") or "09:00"
+        )
+        alert = Adw.SwitchRow(
+            title="Уведомлять об изменении цены",
+            subtitle="Рост или снижение относительно последней подтверждённой цены в том же магазине.",
+            active=bool(profile.get("alert")),
+        )
+        percent = Adw.SpinRow.new_with_range(1, 100, 1)
+        percent.set_title("Порог изменения, %")
+        percent.set_value(profile.get("alert") or 5)
+        for row in (daily, at, alert, percent):
+            automation.add(row)
+
         def validate(*_):
+            at.set_visible(daily.get_active())
+            percent.set_visible(alert.get_active())
+            valid_time = not daily.get_active() or bool(
+                TIME.fullmatch(at.get_text().strip())
+            )
+            if valid_time:
+                at.remove_css_class("error")
+            else:
+                at.add_css_class("error")
             spb = choices[template.get_selected()] == TV_SPB
             group.set_visible(not spb)
             links.set_visible(not spb)
@@ -462,7 +449,7 @@ class Monitor:
                 )
             )
             apply.set_sensitive(
-                bool(name.get_text().strip() and opts["root"] and ready)
+                bool(valid_time and name.get_text().strip() and opts["root"] and ready)
             )
 
         for c in source["columns"]:
@@ -475,12 +462,17 @@ class Monitor:
         template.connect("notify::selected", validate)
         city.connect("notify::active", validate)
         name.connect("changed", validate)
+        daily.connect("notify::active", validate)
+        alert.connect("notify::active", validate)
+        at.connect("changed", validate)
 
         def save():
             p = dict(
                 opts,
                 name=name.get_text().strip(),
                 awake=awake.get_active(),
+                daily=at.get_text().strip() if daily.get_active() else None,
+                alert=int(percent.get_value()) if alert.get_active() else 0,
                 table=source["table"],
                 template=choices[template.get_selected()],
                 stores=[key for key, s in switches.items() if s.get_active()],
@@ -566,6 +558,7 @@ class Monitor:
         self.terminal = ""
         self.failure = ""
         self.notice = ""
+        self.changes = ""
         self.stopped = False
         if profile.get("awake") and operation == "prices":
             self.inhibitor = w.get_application().inhibit(
@@ -677,6 +670,8 @@ class Monitor:
             self.output("PNG", e["path"])
         elif kind == "missing_links":
             self.missing = len(e["items"])
+        elif kind == "changes":
+            self.changes = e["message"]
         elif kind == "notice":
             self.notice = e["message"]
         elif kind == "summary":
@@ -725,7 +720,10 @@ class Monitor:
         self.message(title)
         if self.operation == "nosimo" and not failure:
             w.load(w.path, completion=title)
-        if not w.is_active():
+        if self.changes or not w.is_active():
             note = Gio.Notification.new(title)
-            note.set_body(self.saved.get(w.path, {}).get("name", Path(w.path).name))
+            body = self.saved.get(w.path, {}).get("name", Path(w.path).name)
+            if self.changes:
+                body += "\n" + self.changes
+            note.set_body(body)
             w.get_application().send_notification("collection", note)

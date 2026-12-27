@@ -461,7 +461,9 @@ async def main(args):
                 try:
                     from price_history import save_snapshot
                     state = "stopped" if stopped else "partial" if task_errors else "done"
-                    save_snapshot(args.history_db, report, jobs, state)
+                    snapshot = save_snapshot(args.history_db, report, jobs, state)
+                    if snapshot:
+                        emit("history", run=snapshot)
                 except Exception as error:
                     emit("notice", message="Excel сохранён, но запись истории не удалась. " + str(error))
         emit("saved", table=t["name"], path=str(dst), changed=changed)

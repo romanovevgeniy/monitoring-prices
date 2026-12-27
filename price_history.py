@@ -114,6 +114,32 @@ class History:
             result.append((article, store, old, new, delta))
         return result
 
+    def alerts(self, run, threshold):
+        """Compare a saved job with the last confirmed price for each pair."""
+        if not 1 <= threshold <= 100:
+            raise ValueError("Порог должен быть от 1 до 100 процентов.")
+        rows = self.query(
+            """
+            SELECT p.article,p.store,p.kopecks,(
+                SELECT old.kopecks FROM runs r JOIN prices old ON old.run_id=r.id
+                WHERE r.source=current.source AND r.category=current.category
+                  AND r.template=current.template AND r.id<current.id
+                  AND old.article=p.article AND old.store=p.store
+                  AND old.status='ok' AND old.kopecks>0
+                ORDER BY r.id DESC LIMIT 1
+            ) FROM runs current JOIN prices p ON p.run_id=current.id
+            WHERE source=? AND category=? AND template=? AND current.id=?
+              AND current.state='done' AND p.status='ok' AND p.kopecks>0
+        """,
+            run,
+        )
+        changes = [
+            (a, s, new - old, old)
+            for a, s, new, old in rows
+            if old and abs(new - old) * 100 >= threshold * old
+        ]
+        return sorted(changes, key=lambda r: abs(r[2]) / r[3], reverse=True)
+
     def product(self, article, days, now=None):
         """Group observations by store, including failed checks as gaps."""
         if days not in (7, 30, 90):

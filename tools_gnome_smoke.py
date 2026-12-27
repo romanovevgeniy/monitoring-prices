@@ -279,7 +279,7 @@ book.save(sys.argv[1])
             time.sleep(0.01)
         emit({"type": "stopped", "done": 0, "total": 1})
 
-    with patch.object(gnome_monitor, "stream") as command:
+    with patch("gnome_jobs.stream") as command:
         report = str(next(Path(d).glob("*/Смартфоны/Телефоны.xlsx")))
         gnome_monitor.collect(
             str(phone),
@@ -303,4 +303,35 @@ book.save(sys.argv[1])
         release.assert_called_once_with(123)
         assert w.monitor.stopped and w.view.get_sensitive()
         assert w.monitor.status.get_text() == "Сбор остановлен"
+    with patch("gnome_schedule.systemctl") as ctl:
+        w.monitor.configure()
+        spin()
+        dialog = w.get_visible_dialog()
+        toggles = {item.get_title(): item for item in entries(dialog, Adw.SwitchRow)}
+        toggles["Собирать цены ежедневно"].set_active(True)
+        toggles["Уведомлять об изменении цены"].set_active(True)
+        field = next(
+            item
+            for item in entries(dialog, Adw.EntryRow)
+            if item.get_title().startswith("Время")
+        )
+        field.set_text("26:00")
+        apply = next(
+            item
+            for item in entries(dialog, Gtk.Button)
+            if item.get_label() == "Сохранить мониторинг"
+        )
+        assert not apply.get_sensitive()
+        field.set_text("08:15")
+        next(entries(dialog, Adw.SpinRow)).set_value(7)
+        assert apply.get_sensitive()
+        apply.emit("clicked")
+        spin()
+        assert w.monitor.saved[str(phone)]["daily"] == "08:15"
+        assert w.monitor.saved[str(phone)]["alert"] == 7
+        assert ctl.call_args.args[0] == "restart"
+        w.monitor.forget(str(phone))
+        spin()
+        assert not w.monitor.saved
+        assert any(call.args[0] == "disable" for call in ctl.call_args_list)
     w.close()

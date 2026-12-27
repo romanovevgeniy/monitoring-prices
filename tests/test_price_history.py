@@ -126,3 +126,27 @@ class HistoryTest(unittest.TestCase):
         self.assertEqual(statistics(series["dns"]), (2500, 2750, 3000, 2))
         self.assertEqual(statistics(series["wb"]), (1000, 1000, 1000, 1))
         self.assertEqual(series["wb"][-1].status, "missing")
+
+    def test_alerts_ignore_failed_checks_and_use_inclusive_threshold(self):
+        first = self.save(
+            [("A", "dns", 100, "ok"), ("B", "dns", 200, "ok"), ("C", "dns", 100, "ok")]
+        )
+        self.assertEqual(self.history.alerts(first, 5), [])
+        self.save([("A", "dns", 40, "error"), ("B", "dns", 1, "pending")])
+        last = self.save(
+            [
+                ("A", "dns", 95, "ok"),
+                ("B", "dns", 220, "ok"),
+                ("C", "dns", 104.99, "ok"),
+                ("D", "dns", 120, "ok"),
+            ]
+        )
+        self.assertEqual(
+            self.history.alerts(last, 5),
+            [("B", "dns", 2000, 20000), ("A", "dns", -500, 10000)],
+        )
+        self.assertEqual(
+            History(self.db, self.source, "ТВ", "tv-spb").alerts(last, 5), []
+        )
+        stopped = self.save([("A", "dns", 150, "ok")], state="stopped")
+        self.assertEqual(self.history.alerts(stopped, 5), [])

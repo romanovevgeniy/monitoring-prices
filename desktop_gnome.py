@@ -261,6 +261,7 @@ class Window(Adw.ApplicationWindow):
             return
         path = str(path)
         selected = profile or self.monitor.saved.get(path)
+        records = {**self.monitor.saved, path: profile} if profile else None
         self.monitor.actions.set_sensitive(False)
         self.monitor.list.set_sensitive(False)
         self.busy = True
@@ -278,11 +279,8 @@ class Window(Adw.ApplicationWindow):
                 self.stack.set_visible_child_name("table" if self.path else "start")
                 self.error(error)
                 return
-            if profile and not self.monitor.persist(
-                {**self.monitor.saved, path: profile}
-            ):
-                self.stack.set_visible_child_name("table" if self.path else "start")
-                return
+            if records:
+                self.monitor.apply_profiles(records)
             self.source = source
             self.path = path
             self.edits.clear()
@@ -315,6 +313,8 @@ class Window(Adw.ApplicationWindow):
                             "Формат книги изменился. Уберите мониторинг из списка и откройте книгу заново."
                         )
                     data = workbook(path, profile=selected)
+                if records:
+                    self.monitor.persist(records)
             except Exception as exc:
                 GLib.idle_add(finish, None, str(exc))
             else:
