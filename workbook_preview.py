@@ -89,7 +89,7 @@ def main():
     try:
         stores=args.stores.split(',') if args.stores is not None else None
         if args.changes:
-            data=json.loads(args.changes)
+            data=json.loads(sys.stdin.buffer.read().decode("utf-8") if args.changes == "-" else args.changes)
             result=apply_prices(args.file,data.get('fingerprint'),data.get('edits'),args.template,stores)
         else:
             result=preview(args.file,args.template,stores)

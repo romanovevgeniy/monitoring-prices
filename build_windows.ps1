@@ -1,6 +1,6 @@
-﻿# Сборка «Мониторинг цен» для Windows: программа (PyInstaller) + установщик (Inno Setup).
+﻿# Сборка «Мониторинг цен» для Windows: WinUI 3 + сборщик (PyInstaller) + установщик (Inno Setup).
 #
-# Нужно на машине сборки: Python 3.12 (python.org, галочка «Add to PATH») и Inno Setup 6 (jrsoftware.org).
+# Нужно на машине сборки: .NET 10 SDK, Python 3.12 (python.org, галочка «Add to PATH») и Inno Setup 6 (jrsoftware.org).
 # Запуск в PowerShell из папки проекта:
 #     powershell -ExecutionPolicy Bypass -File build_windows.ps1
 # Результат: dist\Мониторинг цен — установка.exe
@@ -29,25 +29,21 @@ Write-Host "== Иконка"
 & $py -c "from PIL import Image; Image.open('assets/icon.png').save('assets/app.ico', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])"
 Assert-NativeExit "Сборка иконки"
 
-Write-Host "== Программа (PyInstaller)"
-& $py -m PyInstaller --noconfirm --clean --windowed `
-    --name MonitoringPrices `
-    --icon assets\app.ico `
-    --add-data "assets;assets" `
-    --add-data "docs;docs" `
-    --collect-all playwright `
-    --hidden-import run --hidden-import fill_links --hidden-import nosimo `
-    --hidden-import make_links_template --hidden-import screenshot --hidden-import excel_html `
-    --hidden-import stores --hidden-import matching --hidden-import excel --hidden-import config --hidden-import paths --hidden-import phone_matching --hidden-import phone_sites --hidden-import layout --hidden-import monitoring_templates --hidden-import samsung_tv --hidden-import samsung_page --hidden-import tv_report --hidden-import workbook_io --hidden-import workbook_layout --hidden-import workbook_preview --hidden-import workbook_document --hidden-import result_quality `
-    --hidden-import workbook_editor --hidden-import desktop_wizard --hidden-import workbook_document --hidden-import workbook_selftest `
-    desktop_app.py
-Assert-NativeExit "Сборка приложения"
+Write-Host "== WinUI 3 · Windows x64"
+$app = Join-Path $PWD "dist\MonitoringPrices"
+if (Test-Path $app) { Remove-Item -Recurse -Force $app }
+dotnet build windows/MonitoringPrices.csproj -c Release -p:Platform=x64
+Assert-NativeExit "Сборка WinUI 3"
+$bin = "windows\bin\x64\Release\net10.0-windows10.0.19041.0\win-x64"
+if (!(Test-Path "$bin\MonitoringPrices.exe")) { throw "Нет MonitoringPrices.exe" }
+New-Item -ItemType Directory -Force -Path $app | Out-Null
+Copy-Item -Recurse "$bin\*" $app
 
 Write-Host "== Скрипты (консольный monitoring-tools.exe)"
 & $py -m PyInstaller --noconfirm --clean --console `
     --name monitoring-tools --distpath dist\tools-build --workpath build\tools `
     --collect-all playwright --exclude-module PySide6 --exclude-module tkinter `
-    --hidden-import run --hidden-import fill_links --hidden-import nosimo `
+    --hidden-import gnome_books --hidden-import run --hidden-import fill_links --hidden-import nosimo `
     --hidden-import make_links_template --hidden-import screenshot --hidden-import excel_html `
     --hidden-import stores --hidden-import matching --hidden-import excel --hidden-import config --hidden-import paths --hidden-import phone_matching --hidden-import phone_sites --hidden-import layout --hidden-import monitoring_templates --hidden-import samsung_tv --hidden-import samsung_page --hidden-import tv_report --hidden-import workbook_io --hidden-import workbook_layout --hidden-import workbook_preview --hidden-import workbook_document --hidden-import result_quality `
     tools_main.py
@@ -64,11 +60,11 @@ $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\I
           "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw "Не найден Inno Setup 6 (ISCC.exe). Установите с https://jrsoftware.org/isdl.php" }
 # Версия — из переменной APP_VERSION (сборка релиза по тегу v1.2.0), иначе — из installer.iss
-if ($env:APP_VERSION) { & $iscc "/DAppVersion=$env:APP_VERSION" installer.iss } else { & $iscc installer.iss }
+if ($env:APP_VERSION) { & $iscc "/DWinUI" "/DAppVersion=$env:APP_VERSION" installer.iss } else { & $iscc "/DWinUI" installer.iss }
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup: ошибка сборки установщика" }
 
 if ($env:CI) {
-    # Только на машине сборки GitHub: ставим программу как пользователь (путь с кириллицей) и проверяем запуск Qt
+    # Только на машине сборки GitHub: ставим программу как пользователь (путь с кириллицей) и проверяем запуск WinUI 3
     Write-Host "== Проверка: установка и запуск"
     $dir = "$env:ProgramFiles\Мониторинг цен — проверка"
     $setup = Get-ChildItem dist\*установка.exe | Select-Object -First 1
@@ -85,7 +81,7 @@ if ($env:CI) {
     # при падении PyInstaller показывает окно с ошибкой и ждёт — поэтому ожидание с таймаутом
     $p = Start-Process "$dir\MonitoringPrices.exe" -ArgumentList "--selftest" -PassThru
     if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "Установленная программа не запускается (окно ошибки, таймаут)" }
-    if ($p.ExitCode -ne 0) { throw "Установленная программа не запускается (код $($p.ExitCode))" }
+    if ($p.ExitCode -ne 0) { Get-Content "$env:TEMP\monitoring-winui-error.txt" -ErrorAction SilentlyContinue; throw "Установленная программа не запускается (код $($p.ExitCode))" }
     Write-Host "Установленная программа открывает и сохраняет таблицы без Excel"
 }
 
