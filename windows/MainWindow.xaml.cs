@@ -284,7 +284,7 @@ public sealed partial class MainWindow : Window
         LinkEditor.IsEnabled = File.Exists(links);
         ReportButton.Visibility = Show(resultBook != null && edits.Count == 0);
         ReportButton.IsEnabled = !busy;
-        Settings.IsEnabled = !showingReport;
+        Settings.Visibility = Show(!showingReport);
         Start.Visibility = Show(!showingReport);
         Edits.Visibility = Show(edits.Count > 0);
         Start.Content = "Собрать цены";
