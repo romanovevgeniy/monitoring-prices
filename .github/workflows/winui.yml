@@ -1,0 +1,30 @@
+name: WinUI 3
+on:
+  push:
+    branches: [preview/windows-winui3]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 22
+    env:
+      APP_VERSION: 0.0.1
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet build windows/MonitoringPrices.csproj -c Release -p:Platform=x64
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: choco install innosetup -y --no-progress
+      - run: ./build_windows.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: WinUI-preview
+          path: dist/*установка.exe
+          retention-days: 5

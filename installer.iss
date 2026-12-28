@@ -54,6 +54,7 @@ begin
             RegKeyExists(HKCU, 'SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe');
 end;
 
+#ifndef WinUI
 // Антивирус (бывает с Kaspersky) не даёт записать библиотеки Qt — без них программа падает при запуске
 function QtInstalled(): Boolean;
 begin
@@ -61,12 +62,15 @@ begin
             FileExists(ExpandConstant('{app}\_internal\shiboken6\Shiboken.pyd'));
 end;
 
+#endif
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
+#ifndef WinUI
   if (CurStep = ssPostInstall) and not QtInstalled() then
     MsgBox('Не все файлы программы записались: нет библиотек Qt в папке ' + ExpandConstant('{app}\_internal') + '. '
            + 'Обычно их блокирует антивирус. Добавьте эту папку в исключения антивируса (или приостановите защиту '
            + 'на время установки) и запустите установку ещё раз.', mbError, MB_OK);
+#endif
   if (CurStep = ssPostInstall) and not ChromeInstalled() then
     MsgBox('Для сбора цен по шаблону «Все магазины» нужен Google Chrome — установите его с https://www.google.com/chrome/ '
            + 'перед первым запуском мониторинга.', mbInformation, MB_OK);

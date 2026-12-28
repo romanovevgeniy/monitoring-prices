@@ -17,3 +17,6 @@ results/
 *.csv
 Резервные копии*/
 .DS_Store
+
+/windows/bin/
+/windows/obj/
