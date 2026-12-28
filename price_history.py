@@ -61,7 +61,7 @@ def save_snapshot(database, report, jobs, state):
         run = db.execute(
             "INSERT INTO runs(source,category,template,finished,state) VALUES(?,?,?,?,?)",
             (
-                report["source"],
+                str(Path(report["source"]).resolve()),
                 category,
                 report["template"],
                 datetime.now().astimezone().isoformat(timespec="seconds"),

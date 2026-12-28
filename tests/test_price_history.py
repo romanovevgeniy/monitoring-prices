@@ -1,3 +1,4 @@
+from contextlib import closing
 import sqlite3
 import tempfile
 import unittest
@@ -33,6 +34,11 @@ class HistoryTest(unittest.TestCase):
             source=str(self.source), table="ТВ", template="all", records=records
         )
         return save_snapshot(self.db, report, jobs, state)
+
+    def test_snapshot_uses_same_resolved_source_as_history(self):
+        self.source = self.source.parent / "nested" / ".." / self.source.name
+        run = self.save([("A", "dns", 100, "ok")])
+        self.assertEqual([row[0] for row in self.history.runs()], [run])
 
     def test_same_day_and_template_isolation(self):
         self.assertEqual(self.history.runs(), [])
@@ -101,7 +107,7 @@ class HistoryTest(unittest.TestCase):
             (0, 100.01, "ok"),
         ]:
             run = self.save([("A", "dns", price, status), ("B", "dns", 999, "ok")])
-            with sqlite3.connect(self.db) as db:
+            with closing(sqlite3.connect(self.db)) as db, db:
                 db.execute(
                     "UPDATE runs SET finished=? WHERE id=?",
                     ((now - timedelta(days=age)).isoformat(), run),
