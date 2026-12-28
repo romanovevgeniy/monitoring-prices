@@ -77,7 +77,7 @@ class Monitor:
         bp.add_setter(self.split, "collapsed", True)
         window.add_breakpoint(bp)
         toggle = Gtk.ToggleButton(
-            icon_name="adw-sidebar-symbolic", tooltip_text="Мониторинги"
+            icon_name="adw-sidebar-symbolic", tooltip_text="Мониторинги (F9)"
         )
         self.split.bind_property(
             "show-sidebar",
@@ -90,10 +90,24 @@ class Monitor:
         sidebar.add_top_bar(
             Adw.HeaderBar(title_widget=Adw.WindowTitle(title="Мониторинги"))
         )
+        self.find = Gtk.SearchEntry(
+            placeholder_text="Поиск мониторинга",
+            margin_start=8,
+            margin_end=8,
+            margin_bottom=6,
+        )
+        self.find.connect("search-changed", self.filter_profiles)
+        sidebar.add_top_bar(self.find)
         self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        self.no_matches = Gtk.Label(
+            label="Нет совпадений", css_classes=["dim-label"], margin_top=16
+        )
         self.list.add_css_class("navigation-sidebar")
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        content.append(self.no_matches)
+        content.append(self.list)
         sidebar.set_content(
-            Gtk.ScrolledWindow(child=self.list, hscrollbar_policy=Gtk.PolicyType.NEVER)
+            Gtk.ScrolledWindow(child=content, hscrollbar_policy=Gtk.PolicyType.NEVER)
         )
         self.sidebar = sidebar
         self.toggle = toggle
@@ -178,7 +192,13 @@ class Monitor:
         while self.list.get_first_child():
             self.list.remove(self.list.get_first_child())
         self.toggle.set_visible(bool(self.saved))
+        if not self.saved:
+            self.split.set_show_sidebar(False)
         self.split.set_sidebar(self.sidebar if self.saved else None)
+        self.rows = {}
+        self.find.set_visible(len(self.saved) >= 4)
+        if not self.find.get_visible():
+            self.find.set_text("")
         for path, p in self.saved.items():
             row = Adw.ActionRow(
                 title=p["name"],
@@ -189,16 +209,74 @@ class Monitor:
                 activatable=True,
                 tooltip_text=path,
             )
-            row.connect("activated", lambda _, file=path: self.open(file))
+            row.current = Gtk.Image(
+                icon_name="object-select-symbolic", css_classes=["accent"]
+            )
+            row.add_prefix(row.current)
+            self.rows[path] = row
+            row.connect("activated", lambda _, file=path: self.open_profile(file))
             remove = Gtk.Button(
                 icon_name="list-remove-symbolic",
                 tooltip_text="Убрать из списка без удаления файла",
                 valign=Gtk.Align.CENTER,
                 css_classes=["flat"],
             )
-            remove.connect("clicked", lambda _, file=path: self.forget(file))
+            remove.connect("clicked", lambda _, file=path: self.confirm_forget(file))
             row.add_suffix(remove)
             self.list.append(row)
+        self.filter_profiles()
+        self.mark_current()
+
+    def filter_profiles(self, *_):
+        query = self.find.get_text().strip().casefold()
+        for path, row in self.rows.items():
+            text = " ".join((row.get_title(), row.get_subtitle(), Path(path).name))
+            row.set_visible(query in text.casefold())
+        self.no_matches.set_visible(
+            not any(r.get_visible() for r in self.rows.values())
+        )
+
+    def mark_current(self):
+        for path, row in self.rows.items():
+            current = path == self.w.path
+            row.current.set_visible(current)
+            row.update_state([Gtk.AccessibleState.SELECTED], [int(current)])
+
+    def open_profile(self, path):
+        if self.w.busy:
+            return
+        if self.split.get_collapsed():
+            self.split.set_show_sidebar(False)
+        if path == self.w.path:
+            return
+        if not Path(path).is_file():
+            self.w.error(
+                f"Книга не найдена. Проверьте путь или откройте её из новой папки.\n{path}"
+            )
+            return
+        self.open(path)
+
+    def confirm_forget(self, path):
+        if self.w.busy:
+            return
+        profile = self.saved[path]
+        message = "Настройки мониторинга будут удалены. Книга, результаты и история цен сохранятся."
+        if profile.get("daily"):
+            message += f" Ежедневный сбор в {profile['daily']} прекратится."
+        dialog = Adw.AlertDialog(
+            heading=f"Убрать «{profile['name']}» из списка?",
+            heading_use_markup=False,
+            body=message,
+        )
+        dialog.add_response("cancel", "Отмена")
+        dialog.add_response("remove", "Убрать")
+        dialog.set_close_response("cancel")
+        dialog.set_response_appearance("remove", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.connect(
+            "response",
+            lambda _, choice: self.forget(path) if choice == "remove" else None,
+        )
+        dialog.present(self.w)
 
     def forget(self, path):
         from gnome_files import background
@@ -270,6 +348,7 @@ class Monitor:
         self.status.set_tooltip_text(text)
 
     def loaded(self):
+        self.mark_current()
         p = self.saved.get(self.w.path)
         self.outputs.set_visible(False)
         if p:

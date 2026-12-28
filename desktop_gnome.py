@@ -114,8 +114,7 @@ class Window(Adw.ApplicationWindow):
             Adw.StatusPage(
                 title="Мониторинг цен",
                 icon_name="gnome-monitoring",
-                child=start,
-                description="Откройте таблицу Excel или перетащите её сюда,\nчтобы сравнить цены магазинов с НОСИМО.",
+                description="Откройте таблицу Excel или перетащите её сюда, чтобы сравнить цены магазинов с НОСИМО.",
             ),
             "start",
         )
@@ -135,7 +134,35 @@ class Window(Adw.ApplicationWindow):
         copies.connect("clicked", lambda *_: self.monitor.templates())
         buttons = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         initial = self.stack.get_child_by_name("start")
-        initial.set_child(None)
+        browse = Gtk.Button(
+            label="Мои мониторинги",
+            halign=Gtk.Align.CENTER,
+            css_classes=["pill", "suggested-action"],
+        )
+        split = self.monitor.split
+        browse.connect("clicked", lambda *_: split.set_show_sidebar(True))
+        buttons.append(browse)
+
+        default_intro = initial.get_description()
+
+        def update_start(*_):
+            hidden = bool(self.monitor.saved) and not split.get_show_sidebar()
+            browse.set_visible(hidden)
+            if hidden:
+                start.remove_css_class("suggested-action")
+            else:
+                start.add_css_class("suggested-action")
+            if self.monitor.saved:
+                initial.set_description(
+                    "Выберите сохранённый мониторинг или откройте другую таблицу Excel."
+                )
+
+            else:
+                initial.set_description(default_intro)
+
+        split.connect("notify::sidebar", update_start)
+        split.connect("notify::show-sidebar", update_start)
+        update_start()
         buttons.append(start)
         buttons.append(copies)
         initial.set_child(buttons)

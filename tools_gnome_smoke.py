@@ -334,6 +334,27 @@ book.save(sys.argv[1])
     assert w.monitor.saved[str(phone)] == profile
     w.monitor.open(str(phone))
     spin()
+    assert w.monitor.rows[str(phone)].current.get_visible()
+    with patch.dict(w.monitor.saved, {
+        str(Path(d) / f"test-{i}.xlsx"): dict(profile, name=f"Тест {i}")
+        for i in range(3)
+    }):
+        w.monitor.rebuild()
+        assert w.monitor.find.get_visible()
+        w.monitor.find.set_text("TEST-2")
+        spin()
+        assert sum(row.get_visible() for row in w.monitor.rows.values()) == 1
+        w.monitor.find.set_text("нет совпадений")
+        spin()
+        assert w.monitor.no_matches.get_visible()
+    w.monitor.rebuild()
+    assert not w.monitor.find.get_visible()
+    assert w.monitor.rows[str(phone)].get_visible()
+    with patch.object(w, "load") as reload_book, patch.object(w, "confirm") as discard:
+        with patch.dict(w.edits, {2: "12500"}):
+            w.monitor.open_profile(str(phone))
+        reload_book.assert_not_called()
+        discard.assert_not_called()
     assert w.monitor.start.get_sensitive()
     assert [col["key"] for col in w.data["columns"]] == ["mts"]
 
@@ -407,7 +428,16 @@ book.save(sys.argv[1])
         assert w.monitor.saved[str(phone)]["daily"] == "08:15"
         assert w.monitor.saved[str(phone)]["alert"] == 7
         assert ctl.call_args.args[0] == "restart"
-        w.monitor.forget(str(phone))
+        w.monitor.confirm_forget(str(phone))
+        spin()
+        prompt = w.get_visible_dialog()
+        assert "08:15" in prompt.get_body()
+        prompt.close()
+        spin()
+        assert str(phone) in w.monitor.saved
+        w.monitor.confirm_forget(str(phone))
+        spin()
+        w.get_visible_dialog().emit("response", "remove")
         spin()
         assert not w.monitor.saved
         assert any(call.args[0] == "disable" for call in ctl.call_args_list)
