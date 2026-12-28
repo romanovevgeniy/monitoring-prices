@@ -507,7 +507,10 @@ class Window(Adw.ApplicationWindow):
                     from gnome_product import show
 
                     row = item.get_item().row
-                    show(self, self.path, self.data, row["article"], row["base"])
+                    store = None
+                    if report_view is None and self.store.get_visible():
+                        store = self.data["columns"][self.store.get_selected()]["key"]
+                    show(self, self.path, self.data, row["article"], row["base"], store)
 
                 link.connect("clicked", show_product)
                 item.set_child(link)

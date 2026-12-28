@@ -287,15 +287,26 @@ book.save(sys.argv[1])
     product = w.get_visible_dialog()
     assert isinstance(product, ProductDialog)
     assert len(product.chart.xs) == 2
+    assert product.chart.index == 1 and not product.next.get_sensitive()
+    product.previous.emit("clicked")
+    assert product.chart.index == 0 and not product.previous.get_sensitive()
+    assert "12 345 ₽" in product.detail.get_text()
+    assert product.chart.nearest(product.chart.xs[-1]) == 1
     assert product.base is None
     product.period.set_selected(0)
     assert product.series["mts"][-1].amount == 1199000
     product.close()
     spin()
+    w.set_default_size(420, 620)
+    spin()
+    assert dialog.results.get_visible_child_name() == "list"
     dialog.mode.set_selected(3)
     assert dialog.model.get_n_items() == 0
     dialog.mode.set_selected(2)
     assert dialog.model.get_n_items() == 1
+    w.set_default_size(1030, 700)
+    spin()
+    assert dialog.results.get_visible_child_name() == "table"
     dialog.old.set_selected(0)
     assert dialog.model.get_n_items() == 0
     dialog.close()

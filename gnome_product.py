@@ -38,18 +38,28 @@ def checked_at(sample):
 class Chart(Gtk.DrawingArea):
     """One tick per monitoring run. A failed check breaks the line."""
 
-    def __init__(self):
+    def __init__(self, select):
         super().__init__(content_height=175, hexpand=True)
         self.samples = []
+        self.index = None
+        click = Gtk.GestureClick()
+        click.connect(
+            "released", lambda _, n, x, y: select(self.nearest(x)) if self.xs else None
+        )
+        self.add_controller(click)
+        self.set_cursor_from_name("pointer")
         self.xs = []
         self.set_draw_func(self.draw_prices)
         self.set_has_tooltip(True)
         self.connect("query-tooltip", self.tooltip)
 
+    def nearest(self, x):
+        return min(range(len(self.xs)), key=lambda j: abs(self.xs[j] - x))
+
     def tooltip(self, _, x, y, keyboard, tip):
         if not self.xs or keyboard:
             return False
-        i = min(range(len(self.xs)), key=lambda j: abs(self.xs[j] - x))
+        i = self.nearest(x)
         s = self.samples[i]
         label = money(s.amount) if s.amount else STATUS.get(s.status, "—")
         tip.set_text(f"№{s.run} · {checked_at(s)}\n{label}")
@@ -116,6 +126,14 @@ class Chart(Gtk.DrawingArea):
         label(tick(samples[0]), self.xs[0], height - 13, 0 if n > 1 else 0.5)
         if n > 1:
             label(tick(samples[-1]), right, height - 13, 1)
+        if self.index is not None:
+            x = self.xs[self.index]
+            ink(color, 0.45)
+            ctx.set_dash([3, 4])
+            ctx.move_to(x, top - 6)
+            ctx.line_to(x, bottom + 6)
+            ctx.stroke()
+            ctx.set_dash([])
         ink(accent if found else color)
         ctx.new_path()
         ctx.set_line_width(2.5)
@@ -125,7 +143,11 @@ class Chart(Gtk.DrawingArea):
             else:
                 ctx.line_to(x, pos(s.amount))
         ctx.stroke()
-        for x, s in zip(self.xs, samples):
+        for i, (x, s) in enumerate(zip(self.xs, samples)):
+            if i == self.index and s.amount:
+                ctx.set_line_width(1.5)
+                ctx.arc(x, pos(s.amount), 7, 0, math.tau)
+                ctx.stroke()
             if s.amount:
                 ctx.arc(x, pos(s.amount), 3.5 if n < 60 else 2, 0, math.tau)
                 ctx.fill()
@@ -167,8 +189,27 @@ class ProductDialog(Adw.Dialog):
         panel.append(bar)
         self.info = Gtk.Label(xalign=0, wrap=True, css_classes=["heading"])
         panel.append(self.info)
-        self.chart = Chart()
+        self.chart = Chart(self.select_sample)
         panel.append(self.chart)
+        self.navigation = Gtk.Box(spacing=8)
+        self.previous = Gtk.Button(
+            icon_name="go-previous-symbolic", tooltip_text="Предыдущая проверка"
+        )
+        self.next = Gtk.Button(
+            icon_name="go-next-symbolic", tooltip_text="Следующая проверка"
+        )
+        self.previous.connect(
+            "clicked", lambda *_: self.select_sample(self.chart.index - 1)
+        )
+        self.next.connect(
+            "clicked", lambda *_: self.select_sample(self.chart.index + 1)
+        )
+        self.detail = Gtk.Label(
+            hexpand=True, wrap=True, justify=Gtk.Justification.CENTER
+        )
+        for widget in (self.previous, self.detail, self.next):
+            self.navigation.append(widget)
+        panel.append(self.navigation)
         self.stats = Gtk.Label(xalign=0, wrap=True)
         panel.append(self.stats)
         self.comparison = Adw.PreferencesGroup(
@@ -201,6 +242,7 @@ class ProductDialog(Adw.Dialog):
         self.store.set_visible(bool(self.keys))
         self.stats.set_visible(bool(self.keys))
         if not self.keys:
+            self.navigation.set_visible(False)
             self.chart.set_visible(False)
             self.info.set_text(
                 error
@@ -237,6 +279,20 @@ class ProductDialog(Adw.Dialog):
             self.list.append(row)
         self.refresh()
 
+    def select_sample(self, index):
+        samples = self.chart.samples
+        if not 0 <= index < len(samples):
+            return
+        self.chart.index = index
+        self.previous.set_sensitive(index > 0)
+        self.next.set_sensitive(index < len(samples) - 1)
+        sample = samples[index]
+        value = (
+            money(sample.amount) if sample.amount else STATUS.get(sample.status, "—")
+        )
+        self.detail.set_text(f"№{sample.run} · {checked_at(sample)} · {value}")
+        self.chart.queue_draw()
+
     def refresh(self, *_):
         i = self.store.get_selected()
         if i >= len(self.keys):
@@ -246,6 +302,8 @@ class ProductDialog(Adw.Dialog):
         stats = statistics(samples)
         self.chart.set_visible(bool(stats))
         self.chart.set_samples(samples)
+        self.navigation.set_visible(len(samples) > 1 or not stats)
+        self.select_sample(len(samples) - 1)
         if not stats:
             self.info.set_text("Нет подтверждённых цен")
             self.stats.set_text("Проверок за период: " + str(len(samples)))
@@ -253,7 +311,7 @@ class ProductDialog(Adw.Dialog):
         low, average, high, count = stats
         last = next(s for s in reversed(samples) if s.amount)
         self.info.set_text(
-            f"Последняя цена · {money(last.amount)}   —   {checked_at(last)}"
+            f"Последняя подтверждённая цена · {money(last.amount)}   —   {checked_at(last)}"
         )
         self.stats.set_text(
             f"Минимум {money(low)}   ·   Средняя {money(average)}   ·   Максимум {money(high)}\nПодтверждено: {count} из {len(samples)} проверок"

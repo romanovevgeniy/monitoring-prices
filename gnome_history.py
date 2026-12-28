@@ -211,7 +211,28 @@ class HistoryDialog(Adw.Dialog):
                     title=title, factory=factory, expand=True, resizable=True
                 )
             )
-        page.append(Gtk.ScrolledWindow(child=table, vexpand=True))
+        self.results = Gtk.Stack(vexpand=True, hhomogeneous=False)
+        self.results.add_named(Gtk.ScrolledWindow(child=table), "table")
+        cards = Gtk.SignalListItemFactory()
+        cards.connect("setup", self.setup_compact)
+        cards.connect("bind", self.bind_compact)
+        compact_list = Gtk.ListView(
+            model=Gtk.NoSelection(model=self.model),
+            factory=cards,
+            show_separators=True,
+            single_click_activate=True,
+        )
+        compact_list.connect(
+            "activate", lambda _, pos: self.open_product(self.model.get_item(pos))
+        )
+        self.results.add_named(
+            Gtk.ScrolledWindow(
+                child=compact_list, hscrollbar_policy=Gtk.PolicyType.NEVER
+            ),
+            "list",
+        )
+        bp.add_setter(self.results, "visible-child-name", "list")
+        page.append(self.results)
         self.search.connect("search-changed", self.filter_rows)
         self.mode.connect("notify::selected", self.filter_rows)
         for selector in (self.old, self.new):
@@ -225,22 +246,45 @@ class HistoryDialog(Adw.Dialog):
             tooltip_text="Динамика цены товара",
         )
 
-        def open_article(*_):
-            from gnome_product import show
-
-            row = item.get_item()
-            article = row.values[0]
-            show(
-                self.get_root(),
-                self.source,
-                self.data,
-                article,
-                self.bases.get(article),
-                row.store,
-            )
-
-        button.connect("clicked", open_article)
+        button.connect("clicked", lambda *_: self.open_product(item.get_item()))
         item.set_child(button)
+
+    def open_product(self, row):
+        from gnome_product import show
+
+        article = row.values[0]
+        show(
+            self.get_root(),
+            self.source,
+            self.data,
+            article,
+            self.bases.get(article),
+            row.store,
+        )
+
+    def setup_compact(self, _, item):
+        box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=3,
+            margin_top=8,
+            margin_bottom=8,
+            margin_start=8,
+            margin_end=8,
+        )
+        box.append(Gtk.Label(xalign=0, wrap=True, css_classes=["heading"]))
+        box.append(Gtk.Label(xalign=0, wrap=True))
+        box.append(Gtk.Label(xalign=0, wrap=True, css_classes=["caption"]))
+        item.set_child(box)
+
+    def bind_compact(self, _, item):
+        row = item.get_item()
+        article, store, old, new, diff = row.values
+        heading = item.get_child().get_first_child()
+        heading.set_text(f"{article} · {store}")
+        heading.get_next_sibling().set_text(new if self.single else f"{old}  →  {new}")
+        delta = item.get_child().get_last_child()
+        delta.set_visible(not self.single)
+        delta.set_text(diff if row.delta is not None else "Нет сравнения")
 
     def bind_cell(self, _, item, index):
         cell = item.get_child()
@@ -315,5 +359,5 @@ class HistoryDialog(Adw.Dialog):
             down = sum((r.delta or 0) < 0 for r in visible)
             up = sum((r.delta or 0) > 0 for r in visible)
             same = sum(r.delta == 0 for r in visible)
-            text = f"Подешевело: {down}   ·   Подорожало: {up}   ·   Без изменений: {same}   ·   Нет сравнения: {len(visible) - up - down - same}"
+            text = f"Подешевело: {down}   ·   Подорожало: {up}   ·   Без\u00a0изменений:\u00a0{same}   ·   Нет\u00a0сравнения:\u00a0{len(visible) - up - down - same}"
         self.summary.set_text(text)
