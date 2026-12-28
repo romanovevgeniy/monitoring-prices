@@ -46,6 +46,7 @@
        <TextBlock Text="Ссылки на товары" Style="{ThemeResource BodyStrongTextBlockStyle}"/>
        <Button x:Name="LinkFile" Content="Выбрать файл ссылок…" HorizontalAlignment="Stretch" Click="ChooseLinks"/>
        <Button Content="Создать файл ссылок…" Click="CreateLinks" HorizontalAlignment="Stretch"/>
+       <Button x:Name="LinkEditor" Content="Редактировать ссылки…" Click="EditLinks" HorizontalAlignment="Stretch"/>
        <Button Content="Подобрать ссылки" Click="Fill" HorizontalAlignment="Stretch"/>
       </StackPanel>
       <Button Content="Обновить НОСИМО…" Click="UpdateBase" HorizontalAlignment="Stretch"/>
@@ -81,6 +82,7 @@
    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <TextBlock x:Name="Status" VerticalAlignment="Center" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"/>
    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
+    <Button x:Name="ReportButton" Visibility="Collapsed" Content="Отчёт" Click="SwitchReport"/>
     <DropDownButton x:Name="Results" Content="Результаты" Visibility="Collapsed"><DropDownButton.Flyout><MenuFlyout x:Name="Files"/></DropDownButton.Flyout></DropDownButton>
     <Button x:Name="Retry" Content="Повторить ошибки" Visibility="Collapsed" Click="RetryPrices"/>
     <Button x:Name="Start" Visibility="Collapsed" Click="Collect" Content="Собрать цены" Style="{ThemeResource AccentButtonStyle}"/>

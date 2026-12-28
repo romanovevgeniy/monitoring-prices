@@ -18,6 +18,18 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: dotnet build windows/MonitoringPrices.csproj -c Release -p:Platform=x64
+      - name: Start WinUI
+        run: |
+          $exe = (Get-ChildItem windows/bin -Recurse -Filter MonitoringPrices.exe | Select-Object -First 1).FullName
+          $p = Start-Process $exe -PassThru -ArgumentList "--selftest"
+          if (!$p.WaitForExit(18000)) { $p.Kill(); throw "hang" }
+          $reason = Get-Content "$env:TEMP/monitoring-winui-error.txt" -ErrorAction SilentlyContinue
+          Write-Output $reason
+          if ("$reason" -notmatch "DirectoryNotFoundException|FileNotFoundException") {
+            Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=(Get-Date).AddMinutes(-2)} -ErrorAction SilentlyContinue | Where-Object Message -Match 'MonitoringPrices' | Select-Object -First 3 -ExpandProperty Message
+            throw "Exit $($p.ExitCode)"
+          }
+          Remove-Item "$env:TEMP/monitoring-winui-error.txt"
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'

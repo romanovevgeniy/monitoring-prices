@@ -21,7 +21,8 @@ namespace MonitoringPrices;
 
 public sealed partial class MainWindow : Window
 {
-    private Snapshot? book;
+    private Snapshot? book, resultBook;
+    private bool showingReport;
     private string source = "", folder = "", links = "", report = "";
     private bool busy, rendering, canRetry, closing, stopping;
     private string? stopFile;
@@ -109,7 +110,7 @@ public sealed partial class MainWindow : Window
         busy = true;
         Notice.IsOpen = false;
         Workspace.IsEnabled = OpenButton.IsEnabled = Welcome.IsEnabled = false;
-        Results.IsEnabled = Retry.IsEnabled = Start.IsEnabled = false;
+        ReportButton.IsEnabled = Results.IsEnabled = Retry.IsEnabled = Start.IsEnabled = false;
         Progress.Visibility = Visibility.Visible;
         Progress.IsIndeterminate = true;
         try { await action(); }
@@ -157,6 +158,7 @@ public sealed partial class MainWindow : Window
         if (saved["stores"] is JsonArray keys)
             foreach (var box in Stores.Children.OfType<CheckBox>())
                 box.IsChecked = keys.Any(k => k?.ToString() == (string)box.Tag);
+        Render();
     });
 
     private async void NewBook(object sender, RoutedEventArgs e) => await Guard(async () =>
@@ -267,6 +269,7 @@ public sealed partial class MainWindow : Window
     {
         if (busy || rendering || book == null) return;
         canRetry = false;
+        Status.Text = "Настройки обновлены";
         Render();
         RefreshActions();
     }
@@ -278,6 +281,11 @@ public sealed partial class MainWindow : Window
         ToolTipService.SetToolTip(Folder, folder);
         LinkFile.Content = links == "" ? "Выбрать файл ссылок…" : Path.GetFileName(links);
         ToolTipService.SetToolTip(LinkFile, links);
+        LinkEditor.IsEnabled = File.Exists(links);
+        ReportButton.Visibility = Show(resultBook != null && edits.Count == 0);
+        ReportButton.IsEnabled = !busy;
+        Settings.IsEnabled = !showingReport;
+        Start.Visibility = Show(!showingReport);
         Edits.Visibility = Show(edits.Count > 0);
         Start.Content = "Собрать цены";
         bool ready = Selected(Stores).Length > 0 && book.Rows.Length > 0 && (book.Template != Spb || City.IsChecked == true);
@@ -298,19 +306,31 @@ public sealed partial class MainWindow : Window
         VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis
     };
 
+    private void SwitchReport(object sender, RoutedEventArgs e)
+    {
+        if (busy || resultBook == null || edits.Count > 0) return;
+        showingReport = !showingReport;
+        Heading.Text = showingReport ? "Отчёт · только чтение" : Path.GetFileName(source);
+        Subtitle.Text = showingReport ? report : book!.Table + " · " + source;
+        ReportButton.Content = showingReport ? "К исходной книге" : "Отчёт";
+        Render();
+        RefreshActions();
+    }
+
     private void Render()
     {
-        if (book == null) return;
+        var display = showingReport ? resultBook : book;
+        if (display == null) return;
         var keys = Selected(Stores);
-        var cols = Enumerable.Range(0, book.Columns.Length).Where(i => keys.Contains(book.Columns[i].Key)).ToArray();
+        var cols = Enumerable.Range(0, display.Columns.Length).Where(i => keys.Contains(display.Columns[i].Key)).ToArray();
         var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, Margin = new Thickness(12, 8, 12, 8) };
         header.Children.Add(Text("Артикул", 176));
         header.Children.Add(Text("НОСИМО", 120, true));
-        foreach (var i in cols) header.Children.Add(Text(book.Columns[i].Name, 158, true));
+        foreach (var i in cols) header.Children.Add(Text(display.Columns[i].Name, 158, true));
         Products.Header = header;
         Products.Items.Clear();
         int cheaper = 0, errors = 0;
-        foreach (var row in book.Rows)
+        foreach (var row in display.Rows)
         {
             if (!row.Article.Contains(Search.Text.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
             bool lower = cols.Any(i => row.Lower[i]);
@@ -323,6 +343,9 @@ public sealed partial class MainWindow : Window
             var article = Text(row.Article, 176);
             ToolTipService.SetToolTip(article, row.Article);
             line.Children.Add(article);
+            if (showingReport) line.Children.Add(Text(row.BaseDisplay, 120, true));
+            else
+            {
             var price = new TextBox { Width = 120, VerticalAlignment = VerticalAlignment.Center,
                 TextAlignment = TextAlignment.Right, Text = edits.GetValueOrDefault(row.Row, row.Base) };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(price, "Цена НОСИМО " + row.Article);
@@ -333,6 +356,7 @@ public sealed partial class MainWindow : Window
                 RefreshActions();
             };
             line.Children.Add(price);
+            }
             foreach (var i in cols)
             {
                 var cell = new StackPanel { Width = 158 };
@@ -349,7 +373,7 @@ public sealed partial class MainWindow : Window
             Products.Items.Add(line);
         }
         Summary.Text = Products.Items.Count == 0 ? "Нет совпадений. Измените запрос или фильтр." :
-            $"Показано {Products.Items.Count} из {book.Rows.Length}    ·    Дешевле: {cheaper}    ·    С ошибками: {errors}";
+            $"Показано {Products.Items.Count} из {display.Rows.Length}    ·    Дешевле: {cheaper}    ·    С ошибками: {errors}";
     }
 
     private async Task SaveEdits()
@@ -373,6 +397,11 @@ public sealed partial class MainWindow : Window
 
     private void ResetResults()
     {
+        resultBook = null;
+        showingReport = false;
+        ReportButton.Content = "Отчёт";
+        Heading.Text = Path.GetFileName(source);
+        Subtitle.Text = book!.Table + " · " + source;
         report = "";
         canRetry = false;
         Files.Items.Clear();
@@ -439,28 +468,34 @@ public sealed partial class MainWindow : Window
         var keys = Selected(Stores);
         if (operation == "fill_links") keys = keys.Where(k => k is "dns" or "mts" or "mvideo" or "samsungstore").ToArray();
         if (operation != "nosimo" && keys.Length == 0) throw new IOException("Выберите магазины для этой операции.");
-        if (operation != "nosimo" && book.Template != Spb && !File.Exists(links))
+        bool needsLinks = keys.Any(k => k is "dns" or "mts" or "mvideo" or "samsungstore");
+        if (needsLinks && operation != "nosimo" && book.Template != Spb && !File.Exists(links))
             throw new IOException("Выберите или создайте файл ссылок в настройках.");
         await SaveEdits();
         if ((await Worker.Preview(source, book.Template)).Fingerprint != book.Fingerprint)
             throw new IOException("Книга изменилась. Откройте её заново.");
-        Directory.CreateDirectory(Path.GetDirectoryName(prefs)!);
-        File.WriteAllText(prefs, JsonSerializer.Serialize(new { source, folder, links, template = book.Template,
-            stores = Selected(Stores), awake = Awake.IsOn }));
+        if (!test)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(prefs)!);
+            File.WriteAllText(prefs, JsonSerializer.Serialize(new { source, folder, links, template = book.Template,
+                stores = Selected(Stores), awake = Awake.IsOn }));
+        }
         using var temp = new TemporaryFolder();
         stopFile = Path.Combine(temp.Path, "stop");
         stopping = false;
         List<string> args = [operation, "--file", source, "--json", "--stop-file", stopFile];
-        if (operation == "nosimo") args.AddRange(["--fingerprint", book.Fingerprint]);
+        if (operation == "nosimo") args.AddRange((string[])["--fingerprint", book.Fingerprint]);
         else
         {
-            args.AddRange(["--root", folder, "--stores", string.Join(",", keys)]);
-            if (book.Template != Spb) args.AddRange(["--links", links]);
+            args.AddRange((string[])["--root", folder, "--stores", string.Join(",", keys)]);
+            if (book.Template != Spb && needsLinks) args.AddRange((string[])["--links", links]);
             if (operation == "fill_links") args.Add("--only-empty");
-            else args.AddRange(["--template", book.Template]);
-            if (retry != null) args.AddRange(["--retry-report", retry]);
+            else args.AddRange((string[])["--template", book.Template]);
+            if (retry != null) args.AddRange((string[])["--retry-report", retry]);
         }
         ResetResults();
+        Render();
+        Start.Visibility = Visibility.Visible;
         Start.Content = "Остановить";
         Start.IsEnabled = true;
         Status.Text = "Подготовка…";
@@ -506,6 +541,7 @@ public sealed partial class MainWindow : Window
             if (report != "")
             {
                 var snapshot = await Worker.Preview(report, book.Template);
+                resultBook = snapshot;
                 canRetry = snapshot.RetryPairs.Length > 0;
             }
         }
@@ -563,11 +599,20 @@ public sealed partial class MainWindow : Window
             string destination = Path.Combine(temp.Path, "Ссылки.xlsx");
             await Worker.Execute(["books"], input: new { action = "create", args = new { source, destination } });
             if (!File.Exists(destination)) throw new Exception("links");
+            folder = temp.Path;
+            links = destination;
+            // The generated links workbook is blank. MTS never visits a shop without a URL.
+            foreach (var box in Stores.Children.OfType<CheckBox>())
+                box.IsChecked = (string)box.Tag == "mts";
+            await Run("run");
+            if (!File.Exists(report) || resultBook?.Rows.Length != book.Rows.Length)
+                throw new Exception("report");
+            SwitchReport(this, new RoutedEventArgs());
+            if (!showingReport || Products.Items.Count == 0) throw new Exception("report view");
         }
         catch (Exception ex)
         {
-            File.WriteAllText(Path.Combine(Path.GetTempPath(), "monitoring-winui-error.txt"), ex.ToString());
-            Environment.Exit(1);
+            App.Fail(ex);
         }
         Environment.Exit(0);
     }

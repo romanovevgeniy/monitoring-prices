@@ -11,7 +11,7 @@ namespace MonitoringPrices;
 
 internal sealed record Store(string Key, string Name);
 internal sealed record Check(string Code, string Label, string Message);
-internal sealed record Product(int Row, string Article, string Base, string[] Prices, bool[] Lower, Check[] Statuses, bool Cheaper);
+internal sealed record Product(int Row, string Article, string Base, string BaseDisplay, string[] Prices, bool[] Lower, Check[] Statuses, bool Cheaper);
 internal sealed record Snapshot(string Table, string Template, string Fingerprint, Store[] Columns, Product[] Rows, JsonElement[] RetryPairs);
 
 internal static class Worker
@@ -23,7 +23,7 @@ internal static class Worker
     public static async Task<Snapshot> Preview(string file, string template = "all", object? edits = null)
     {
         List<string> args = ["preview", "--file", file, "--template", template];
-        if (edits != null) args.AddRange(["--changes", "-"]);
+        if (edits != null) args.AddRange((string[])["--changes", "-"]);
         var json = await Execute(args, input: edits);
         return JsonSerializer.Deserialize<Snapshot>(json, Options) ?? throw new InvalidDataException("Нет данных книги");
     }
