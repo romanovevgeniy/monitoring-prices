@@ -110,6 +110,10 @@ with tempfile.TemporaryDirectory() as d:
         raise AssertionError
     w.monitor.configure()
     spin()
+    assert any(
+        label.get_text() == "Выберите папку результатов"
+        for label in entries(w.get_visible_dialog(), Gtk.Label)
+    )
     w.get_visible_dialog().close()
     spin()
     import subprocess
@@ -333,6 +337,10 @@ book.save(sys.argv[1])
     assert w.monitor.start.get_sensitive()
     assert [col["key"] for col in w.data["columns"]] == ["mts"]
 
+    with patch.dict(w.monitor.saved[str(phone)], links=str(Path(d) / "missing.xlsx")):
+        w.monitor.launch()
+        assert not w.busy and w.monitor.stop is None
+
     def wait_for_stop(path, settings, digest, stop, emit):
         deadline = time.monotonic() + 3
         while not stop.exists():
@@ -358,6 +366,10 @@ book.save(sys.argv[1])
     ):
         w.monitor.launch()
         assert w.busy and not w.view.get_sensitive()
+        w.monitor.event(dict(type="item", done=3, total=12, store="МТС", article="TEST"))
+        assert w.monitor.progress.get_text() == "3 из 12"
+        assert w.monitor.progress.get_fraction() == 0.25
+        assert w.monitor.status.get_text() == "МТС · TEST"
         w.monitor.launch()
         spin()
         inhibit.assert_called_once()
@@ -383,6 +395,10 @@ book.save(sys.argv[1])
             if item.get_label() == "Сохранить мониторинг"
         )
         assert not apply.get_sensitive()
+        assert any(
+            label.get_text() == "Укажите время от 00:00 до 23:59"
+            for label in entries(dialog, Gtk.Label)
+        )
         field.set_text("08:15")
         next(entries(dialog, Adw.SpinRow)).set_value(7)
         assert apply.get_sensitive()

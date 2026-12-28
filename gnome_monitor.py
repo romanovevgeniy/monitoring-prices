@@ -306,10 +306,17 @@ class Monitor:
         keys = [c["key"] for c in source["columns"]]
         profile = self.saved.get(path, {})
         opts = {"root": profile.get("root", ""), "links": profile.get("links", "")}
-        dialog = Adw.PreferencesDialog(title="Настройки мониторинга")
+        dialog = Adw.Dialog(
+            title="Настройки мониторинга", content_width=620, content_height=680
+        )
+        overlay = Adw.ToastOverlay()
+        dialog.set_child(overlay)
+        layout = Adw.ToolbarView()
+        overlay.set_child(layout)
+        layout.add_top_bar(Adw.HeaderBar())
         page = Adw.PreferencesPage()
-        dialog.add(page)
-        files = Adw.PreferencesGroup(title="Мониторинг")
+        layout.set_content(page)
+        files = Adw.PreferencesGroup()
         page.add(files)
         name = Adw.EntryRow(title="Название", text=profile.get("name", Path(path).stem))
         files.add(name)
@@ -328,6 +335,13 @@ class Monitor:
 
             def select(*_):
                 chooser = Gtk.FileDialog(title=title)
+                if key == "links":
+                    books = Gtk.FileFilter(name="Книги Excel (.xlsx)")
+                    books.add_suffix("xlsx")
+                    filters = Gio.ListStore.new(Gtk.FileFilter)
+                    filters.append(books)
+                    chooser.set_filters(filters)
+                    chooser.set_default_filter(books)
 
                 def finish(obj, result):
                     try:
@@ -340,14 +354,14 @@ class Monitor:
                         if not exc.matches(
                             Gtk.DialogError.quark(), Gtk.DialogError.DISMISSED
                         ):
-                            dialog.add_toast(Adw.Toast(title=str(exc)))
+                            overlay.add_toast(Adw.Toast(title=str(exc)))
                         return
                     value = file.get_path()
                     if not value or (
                         key == "links"
                         and (not value.lower().endswith(".xlsx") or value == path)
                     ):
-                        dialog.add_toast(
+                        overlay.add_toast(
                             Adw.Toast(
                                 title="Выберите локальную папку или отдельную книгу .xlsx"
                             )
@@ -374,7 +388,8 @@ class Monitor:
             model=Gtk.StringList.new([TEMPLATES[k] for k in choices]),
             sensitive=len(choices) > 1,
         )
-        files.add(template)
+        if len(choices) > 1:
+            files.add(template)
         if profile.get("template") in choices:
             template.set_selected(choices.index(profile["template"]))
         links = picker("links", "Файл ссылок Excel")
@@ -397,15 +412,22 @@ class Monitor:
                 ready,
             )
 
-        create = button("Создать файл ссылок…", create_links)
+        create = Adw.ActionRow(title="Создать файл ссылок…", activatable=True)
+        create.add_prefix(Gtk.Image(icon_name="list-add-symbolic"))
+        create.connect("activated", lambda *_: create_links())
         files.add(create)
         awake = Adw.SwitchRow(
             title="Не засыпать во время сбора цен", active=bool(profile.get("awake"))
         )
-        files.add(awake)
+
         group = Adw.PreferencesGroup(
             title="Магазины",
-            description="Для сбора нужен Google Chrome. Для смартфонов ссылки М.Видео обновляются в выбранном файле.",
+            description="Для сбора нужен Google Chrome."
+            + (
+                " Ссылки М.Видео обновляются в выбранном файле."
+                if "mvideo" in keys and source["table"] == "Смартфоны"
+                else ""
+            ),
         )
         page.add(group)
         switches = {}
@@ -421,6 +443,7 @@ class Monitor:
             description="Сбор по местному времени в сеансе пользователя. Chrome может потребовать подтверждения. При закрытом окне используются сохранённые данные.",
         )
         page.add(automation)
+        automation.add(awake)
         daily = Adw.SwitchRow(
             title="Собирать цены ежедневно", active=bool(profile.get("daily"))
         )
@@ -453,16 +476,31 @@ class Monitor:
             links.set_visible(not spb)
             create.set_visible(not spb)
             city.set_visible(spb)
-            ready = (
-                city.get_active()
-                if spb
-                else bool(
-                    opts["links"] and any(s.get_active() for s in switches.values())
-                )
-            )
-            apply.set_sensitive(
-                bool(valid_time and name.get_text().strip() and opts["root"] and ready)
-            )
+            if not name.get_text().strip():
+                message = "Введите название мониторинга"
+            elif not opts["root"]:
+                message = "Выберите папку результатов"
+            elif spb and not city.get_active():
+                message = "Подтвердите выбор Санкт-Петербурга"
+            elif not spb and not opts["links"]:
+                message = "Выберите или создайте файл ссылок"
+            elif not spb and not any(s.get_active() for s in switches.values()):
+                message = "Выберите хотя бы один магазин"
+            elif not valid_time:
+                message = "Укажите время от 00:00 до 23:59"
+            else:
+                message = ""
+            hint.set_text(message)
+            hint.set_visible(bool(message))
+            apply.set_sensitive(not message)
+
+        actions = box(vertical=True)
+        actions.set_margin_bottom(12)
+        hint = Gtk.Label(wrap=True, justify=Gtk.Justification.CENTER)
+        actions.append(hint)
+        actions.append(apply)
+        layout.add_bottom_bar(actions)
+        layout.set_bottom_bar_style(Adw.ToolbarStyle.RAISED)
 
         for c in source["columns"]:
             s = Adw.SwitchRow(
@@ -492,9 +530,6 @@ class Monitor:
             dialog.close()
             w.load(path, profile=p)
 
-        actions = Adw.PreferencesGroup()
-        actions.add(apply)
-        page.add(actions)
         validate()
         dialog.present(w)
 
@@ -537,6 +572,27 @@ class Monitor:
         ):
             return
         profile = dict(self.saved.get(w.path, {}))
+        path = w.path
+        if (
+            operation != "nosimo"
+            and profile.get("template") == "all"
+            and profile.get("links")
+        ):
+            links = Path(profile["links"])
+            if not links.is_file():
+                toast = Adw.Toast(
+                    title="Файл ссылок не найден", button_label="Настроить"
+                )
+                toast.connect(
+                    "button-clicked",
+                    lambda *_: (
+                        self.configure()
+                        if w.path == path and not w.busy and not w.edits
+                        else None
+                    ),
+                )
+                w.overlay.add_toast(toast)
+                return
         if retry:
             profile["retry"] = retry
         if operation == "links":
@@ -559,6 +615,7 @@ class Monitor:
         self.start.set_label("Остановить")
         self.start.remove_css_class("suggested-action")
         self.start.set_sensitive(True)
+        self.progress.set_show_text(False)
         self.progress.set_fraction(0)
         self.progress.set_visible(True)
         self.report = None
@@ -660,8 +717,11 @@ class Monitor:
             done, total = e.get("done", 0), e["total"]
             self.progress.set_fraction(min(1, done / max(1, total)))
             if self.start.get_sensitive():
+                self.progress.set_show_text(True)
+                self.progress.set_text(f"{done} из {total}")
                 self.message(
-                    f"{done} из {total}  {e.get('store', '')}  {e.get('article', '')}"
+                    " · ".join(filter(None, (e.get("store"), e.get("article"))))
+                    or "Сбор цен…"
                 )
         elif kind == "resumed":
             self.resumed = e["count"]
