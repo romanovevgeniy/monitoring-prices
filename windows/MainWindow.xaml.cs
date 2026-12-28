@@ -1,4 +1,6 @@
 using Microsoft.UI.Xaml;
+using Windows.Graphics.Imaging;
+using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using System;
@@ -106,7 +108,7 @@ public sealed partial class MainWindow : Window
         if (busy) return;
         busy = true;
         Notice.IsOpen = false;
-        Workspace.IsEnabled = Commands.IsEnabled = Welcome.IsEnabled = false;
+        Workspace.IsEnabled = OpenButton.IsEnabled = Welcome.IsEnabled = false;
         Results.IsEnabled = Retry.IsEnabled = Start.IsEnabled = false;
         Progress.Visibility = Visibility.Visible;
         Progress.IsIndeterminate = true;
@@ -116,7 +118,7 @@ public sealed partial class MainWindow : Window
         {
             busy = false;
             Progress.Visibility = Visibility.Collapsed;
-            Workspace.IsEnabled = Commands.IsEnabled = Welcome.IsEnabled = true;
+            Workspace.IsEnabled = OpenButton.IsEnabled = Welcome.IsEnabled = true;
             Results.IsEnabled = Retry.IsEnabled = true;
             RefreshActions();
         }
@@ -174,15 +176,19 @@ public sealed partial class MainWindow : Window
 
     private async Task<string?> Destination(string name)
     {
-        var picker = Picker(new FileSavePicker { SuggestedFileName = name });
-        picker.FileTypeChoices.Add("Книга Excel", new List<string> { ".xlsx" });
-        var file = await picker.PickSaveFileAsync();
-        if (file == null) return null;
-        // The Windows save picker creates a zero-length destination on acceptance.
-        if (new FileInfo(file.Path).Length != 0 || file.Path.Equals(source, StringComparison.OrdinalIgnoreCase))
-            throw new IOException("Выберите новое имя файла.");
-        File.Delete(file.Path);
-        return file.Path;
+        var picker = Picker(new FolderPicker());
+        picker.FileTypeFilter.Add("*");
+        if (await picker.PickSingleFolderAsync() is not { } selected) return null;
+        var filename = new TextBox { Text = name, Header = "Имя новой книги (.xlsx)" };
+        var dialog = new ContentDialog { XamlRoot = Root.XamlRoot, Title = "Сохранить в " + selected.Name,
+            Content = filename, PrimaryButtonText = "Создать", CloseButtonText = "Отмена" };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return null;
+        var value = filename.Text.Trim();
+        if (value.Length == 0 || value.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            throw new IOException("Введите имя файла без пути.");
+        var path = Path.Combine(selected.Path, value.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase) ? value : value + ".xlsx");
+        if (File.Exists(path)) throw new IOException("Такая книга уже существует. Выберите другое имя.");
+        return path;
     }
 
     private async void PickFolder(object sender, RoutedEventArgs e) => await Guard(async () =>
@@ -243,7 +249,7 @@ public sealed partial class MainWindow : Window
         Filter.SelectedIndex = 0;
         rendering = false;
         Render();
-        Status.Text = "Дважды щёлкните цену НОСИМО для правки";
+        Status.Text = "Цены НОСИМО можно изменить в таблице";
     }
 
     private async void ChangeTemplate(object sender, SelectionChangedEventArgs e)
@@ -527,6 +533,18 @@ public sealed partial class MainWindow : Window
         public void Dispose() => Directory.Delete(Path, true);
     }
 
+    private async Task Capture()
+    {
+        await Task.Delay(1200);
+        var image = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
+        await image.RenderAsync(Root);
+        using var output = File.Create(Path.Combine(Path.GetTempPath(), "winui.png"));
+        using var stream = output.AsRandomAccessStream();
+        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
+        encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, (uint)image.PixelWidth, (uint)image.PixelHeight, 96,96,(await image.GetPixelsAsync()).ToArray());
+        await encoder.FlushAsync();
+    }
+
     private async Task SelfTest()
     {
         try
@@ -535,6 +553,7 @@ public sealed partial class MainWindow : Window
             var file = Path.Combine(temp.Path, "Тест.xlsx");
             File.Copy(Directory.GetFiles(Worker.Books, "*смартфоны*.xlsx").Single(), file);
             await LoadBook(file);
+            await Capture();
             var row = book!.Rows.First();
             Search.Text = row.Article;
             if (Products.Items.Count == 0) throw new Exception("search");

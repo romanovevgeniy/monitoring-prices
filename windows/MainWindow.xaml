@@ -7,14 +7,14 @@
    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/>
    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
   </Grid.RowDefinitions>
-  <Grid x:Name="Commands" ColumnSpacing="12">
+  <Grid ColumnSpacing="12">
    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <StackPanel>
     <TextBlock x:Name="Heading" Text="Мониторинг цен" Style="{ThemeResource TitleTextBlockStyle}" TextTrimming="CharacterEllipsis"/>
     <TextBlock x:Name="Subtitle" Text="Сравнение цен магазинов с НОСИМО" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
    </StackPanel>
    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-    <Button Click="Open" ToolTipService.ToolTip="Открыть книгу (Ctrl+O)">
+    <Button x:Name="OpenButton" Click="Open" ToolTipService.ToolTip="Открыть книгу (Ctrl+O)">
      <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE8E5;" FontSize="16"/><TextBlock Text="Открыть"/></StackPanel>
     </Button>
     <Button Click="Help" AutomationProperties.Name="Справка" ToolTipService.ToolTip="Справка (F1)"><FontIcon Glyph="&#xE897;" FontSize="16"/></Button>

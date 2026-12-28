@@ -23,6 +23,14 @@ jobs:
           python-version: '3.12'
       - run: choco install innosetup -y --no-progress
       - run: ./build_windows.ps1
+      - if: always()
+        run: Copy-Item "$env:TEMP/winui.png" "$env:RUNNER_TEMP/winui.png" -ErrorAction SilentlyContinue
+        continue-on-error: true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshot
+          path: ${{ runner.temp }}/winui.png
       - uses: actions/upload-artifact@v7
         with:
           name: WinUI-preview
