@@ -1,5 +1,5 @@
 ﻿; Установщик «Мониторинг цен» для Windows (Inno Setup 6). Собирается из build_windows.ps1 после PyInstaller.
-#define AppName "Мониторинг цен"
+#define AppName "Мониторинг цен WinUI Preview"
 ; Версию передаёт сборка: ISCC /DAppVersion=1.2.0 (по тегу релиза)
 #ifndef AppVersion
   #define AppVersion "1.0"
@@ -7,7 +7,7 @@
 #define AppExe "MonitoringPrices.exe"
 
 [Setup]
-AppId={{6C1E2B6A-4F3E-4C1B-9A7E-1E7B5D2C9F10}
+AppId={{6C1E4B1B-4F3E-4C1B-9A7E-1E7B5D2C9F10}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#AppName}

@@ -32,8 +32,12 @@ Assert-NativeExit "Сборка иконки"
 Write-Host "== WinUI 3 · Windows x64"
 $app = Join-Path $PWD "dist\MonitoringPrices"
 if (Test-Path $app) { Remove-Item -Recurse -Force $app }
-dotnet publish windows/MonitoringPrices.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained true -o $app
+dotnet build windows/MonitoringPrices.csproj -c Release -p:Platform=x64
 Assert-NativeExit "Сборка WinUI 3"
+$bin = "windows\bin\x64\Release\net10.0-windows10.0.19041.0\win-x64"
+if (!(Test-Path "$bin\MonitoringPrices.exe")) { throw "Нет MonitoringPrices.exe" }
+New-Item -ItemType Directory -Force -Path $app | Out-Null
+Copy-Item -Recurse "$bin\*" $app
 
 Write-Host "== Скрипты (консольный monitoring-tools.exe)"
 & $py -m PyInstaller --noconfirm --clean --console `

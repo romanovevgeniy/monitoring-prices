@@ -38,6 +38,8 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        try { Root.AllowDrop = true; }
+        catch (COMException) { /* Drag and drop can be unavailable when elevated. */ }
         SystemBackdrop = new MicaBackdrop();
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1220, 820));
         AppWindow.Closing += (_, e) =>
@@ -284,7 +286,7 @@ public sealed partial class MainWindow : Window
         LinkEditor.IsEnabled = File.Exists(links);
         ReportButton.Visibility = Show(resultBook != null && edits.Count == 0);
         ReportButton.IsEnabled = !busy;
-        Settings.Visibility = Show(!showingReport);
+        Settings.IsEnabled = !showingReport;
         Start.Visibility = Show(!showingReport);
         Edits.Visibility = Show(edits.Count > 0);
         Start.Content = "Собрать цены";
