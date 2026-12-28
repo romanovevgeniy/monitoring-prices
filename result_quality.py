@@ -11,13 +11,15 @@ def failure_message(detail):
     text=str(detail); lowered=text.lower()
     rules=[
         (('permissionerror','access denied','permission denied','winerror 32'), 'file_access', 'Не удалось записать файл.', 'Закройте таблицу в других программах и проверьте права на папку.'),
+        (('err_internet_disconnected','network is unreachable','network is down','no route to host','сеть недоступна'), 'offline', 'Нет подключения к сети.', 'Восстановите соединение и повторите ошибки в отчёте.'),
+        (('err_name_not_resolved','temporary failure in name resolution','getaddrinfo failed','name or service not known'), 'resolution', 'Не удалось определить адрес магазина.', 'Проверьте подключение и настройки DNS, затем повторите ошибки.'),
         (('регион','санкт-петербург','spb_'), 'region', 'Сайт не подтвердил цену Санкт-Петербурга.', 'Повторите проверку позже. Цена другого города не используется.'),
         (('другой товар','артикул','модель'), 'product', 'Не удалось подтвердить нужный товар.', 'Проверьте полный артикул и ссылку на карточку.'),
         (('timeout','таймаут','превышено время'), 'timeout', 'Сайт не ответил вовремя.', 'Повторите ошибочные позиции позже и проверьте подключение к интернету.'),
         (('антибот','captcha','403','429'), 'blocked', 'Сайт ограничил доступ.', 'Если открылась проверка в Chrome, пройдите её и повторите сбор позже.'),
         (('таблица изменена','файл измен','исходный файл измен'), 'conflict', 'Файл был изменён другой программой.', 'Перечитайте таблицу перед сохранением.'),
         (('chrome','browser executable'), 'browser', 'Не удалось открыть браузер.', 'Проверьте установку Google Chrome и повторите запуск.'),
-        (('http','connect','network','dns'), 'network', 'Не удалось получить данные сайта.', 'Проверьте интернет и повторите ошибочные позиции позже.'),
+        (('connecterror','connectionerror','connection reset','connection refused','err_connection','networkerror','network error','readerror','remoteprotocolerror'), 'network', 'Не удалось получить данные сайта.', 'Проверьте интернет и повторите ошибочные позиции позже.'),
         (('no space','disk full','места на диске'), 'disk', 'Не хватает места для сохранения.', 'Освободите место в папке результатов и повторите сбор.'),
     ]
     for words,code,message,action in rules:

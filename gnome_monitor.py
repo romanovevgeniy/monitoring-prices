@@ -12,10 +12,10 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk, Pango, GObject
-from gnome_history import DATABASE, HistoryDialog
+from gnome_history import HistoryDialog
 from monitoring_templates import TV_SPB, TEMPLATES
 
-from gnome_jobs import ROOT, PYTHON, collect, stream
+from gnome_jobs import collect, stream, worker
 from gnome_schedule import save_profiles, TIME
 
 
@@ -125,6 +125,7 @@ class Monitor:
         import gnome_desktop
 
         menu.append(Gtk.Separator())
+        self.backups = action("Резервные копии истории…", self.show_backups)
         action("Сочетания клавиш", lambda: gnome_desktop.shortcuts(self.w))
         action("О приложении", lambda: gnome_desktop.about(self.w))
         self.actions.set_tooltip_text("Главное меню")
@@ -232,6 +233,11 @@ class Monitor:
         else:
             self.w.load(path)
 
+    def show_backups(self):
+        from gnome_recovery import show_backups
+
+        show_backups(self.w)
+
     def show_history(self):
         try:
             HistoryDialog(self.w.path, self.w.data).present(self.w)
@@ -240,6 +246,7 @@ class Monitor:
 
     def update(self):
         self.history.set_sensitive(not self.w.busy)
+        self.backups.set_sensitive(not self.w.busy)
         w = self.w
         profile = self.saved.get(w.path)
         for item in (self.edit, self.fill):
@@ -554,6 +561,7 @@ class Monitor:
         while self.outputs.get_first_child():
             self.outputs.remove(self.outputs.get_first_child())
         self.message("Подготовка…")
+        self.resumed = 0
         self.missing = 0
         self.terminal = ""
         self.failure = ""
@@ -583,8 +591,7 @@ class Monitor:
                 if operation == "nosimo":
                     stream(
                         [
-                            PYTHON,
-                            ROOT / "nosimo.py",
+                            *worker("nosimo"),
                             "--file",
                             path,
                             "--json",
@@ -608,8 +615,7 @@ class Monitor:
                     request("links", path=str(links), sheet=profile["table"])
                     stream(
                         [
-                            PYTHON,
-                            ROOT / "fill_links.py",
+                            *worker("fill_links"),
                             "--file",
                             path,
                             "--links",
@@ -652,6 +658,15 @@ class Monitor:
                 self.message(
                     f"{done} из {total}  {e.get('store', '')}  {e.get('article', '')}"
                 )
+        elif kind == "resumed":
+            self.resumed = e["count"]
+            self.w.overlay.add_toast(
+                Adw.Toast(title=f"Восстановлено проверок: {self.resumed}")
+            )
+        elif kind == "retry_round" and self.start.get_sensitive():
+            self.message(
+                f"{e['store']} · повтор {e['round']} из {e['rounds']} · позиций: {e['count']}"
+            )
         elif kind == "antibot" and e["active"]:
             self.message("Проверьте окно браузера · " + e["site"])
         elif kind == "stopped":
@@ -673,7 +688,7 @@ class Monitor:
         elif kind == "changes":
             self.changes = e["message"]
         elif kind == "notice":
-            self.notice = e["message"]
+            self.notice = (self.notice + "\n" + e["message"]).strip()
         elif kind == "summary":
             if self.operation != "prices":
                 self.terminal = (
@@ -681,6 +696,13 @@ class Monitor:
                 ) + f" · изменено: {self.changed} · ошибок: {e['errors']}"
                 return
             self.terminal = f"Сбор завершён · ошибок: {e['errors']}"
+            if self.resumed:
+                self.terminal += f" · восстановлено: {self.resumed}"
+            if e.get("network_errors"):
+                self.terminal += f" · сетевых: {e['network_errors']}"
+                self.w.overlay.add_toast(
+                    Adw.Toast(title="Проверьте сеть и повторите ошибки в отчёте")
+                )
             if self.missing:
                 self.terminal += f" · без ссылок: {self.missing}"
             self.output("Журнал", e["log"])

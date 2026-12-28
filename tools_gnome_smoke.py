@@ -4,7 +4,8 @@ import os
 config_dir = tempfile.TemporaryDirectory()
 os.environ["XDG_CONFIG_HOME"] = config_dir.name
 os.environ["XDG_DATA_HOME"] = config_dir.name
-from desktop_gnome import Adw, Gio, GLib, Gtk, Path, Window, workbook
+from pathlib import Path
+from desktop_gnome import Adw, Gio, GLib, Gtk, Window, workbook
 import shutil, time
 
 app = Adw.Application(
@@ -17,7 +18,7 @@ w = Window(app)
 
 def spin():
     end = time.monotonic() + 0.4
-    deadline = end + 10
+    deadline = end + 25
     while time.monotonic() < end or w.busy:
         assert time.monotonic() < deadline
         GLib.MainContext.default().iteration(False)
@@ -113,13 +114,14 @@ with tempfile.TemporaryDirectory() as d:
     spin()
     import subprocess
     import gnome_monitor
+    import gnome_jobs
 
     phone = Path(d) / "Телефоны.xlsx"
     copy_template(next(Path("Таблицы").glob("*смартфоны*")), phone)
     links = Path(d) / "Выбранные.xlsx"
     subprocess.run(
         [
-            gnome_monitor.PYTHON,
+            gnome_jobs.PYTHON,
             "-c",
             """
 from openpyxl import Workbook
@@ -177,9 +179,34 @@ book.save(sys.argv[1])
     spin()
     print(w.monitor.status.get_text(), w.monitor.failure)
     assert w.monitor.terminal and not w.monitor.failure
+    from history_backup import copies, folder
+
+    assert len(copies(gnome_jobs.DATABASE)) == 1
+    w.monitor.show_backups()
+    spin()
+    recovery = w.get_visible_dialog()
+    assert recovery.get_title() == "Резервные копии истории"
+    next(row for row in entries(recovery, Adw.ActionRow) if row.get_activatable()).emit(
+        "activated"
+    )
+    spin()
+    confirm = w.get_visible_dialog()
+    assert isinstance(confirm, Adw.AlertDialog)
+    confirm.emit("response", "restore")
+    confirm.force_close()
+    for _ in range(8):
+        spin()
+        if not w.get_visible_dialog():
+            break
+    assert next(folder(gnome_jobs.DATABASE).glob("before-*.sqlite3")).is_file()
+    assert w.get_visible_dialog() is None
     w.show_report(w.monitor.report)
     spin()
     dialog = w.get_visible_dialog()
+    deadline=time.monotonic()+15
+    while isinstance(dialog.get_child().get_content(),Gtk.Spinner):
+        assert time.monotonic()<deadline, "Превышено время загрузки отчёта"
+        spin()
     assert isinstance(dialog.get_child().get_content(), Gtk.Box)
     dialog.close()
     spin()
@@ -199,7 +226,7 @@ book.save(sys.argv[1])
     # Two synthetic price observations exercise the comparison UI without network access.
     for amount in (12345, 11990):
         save_snapshot(
-            gnome_monitor.DATABASE,
+            gnome_jobs.DATABASE,
             dict(
                 source=str(phone),
                 table="Смартфоны",

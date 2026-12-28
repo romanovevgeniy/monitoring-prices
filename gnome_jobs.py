@@ -20,6 +20,17 @@ if not PYTHON.exists():
     PYTHON = Path(sys.executable)
 
 
+ENGINE = ROOT / "MonitoringPrices"
+BOOKS = ROOT / "_internal/workbooks" if ENGINE.is_file() else ROOT / "Таблицы"
+
+
+def worker(name):
+    if ENGINE.is_file():
+        return [str(ENGINE), "--tool", name]
+    module = {"preview": "workbook_preview", "books": "gnome_books"}.get(name, name)
+    return [str(PYTHON), str(ROOT / (module + ".py"))]
+
+
 def collect(path, profile, digest, stop, emit):
     with job_lock(DATABASE.parent / "locks", path, profile):
         run_collection(path, profile, digest, stop, emit)
@@ -32,8 +43,7 @@ def run_collection(path, profile, digest, stop, emit):
     ):
         raise ValueError("Таблица изменилась. Откройте её заново перед сбором.")
     cmd = [
-        str(PYTHON),
-        str(ROOT / "run.py"),
+        *worker("run"),
         "--json",
         "--history-db",
         str(DATABASE),
@@ -60,7 +70,7 @@ def run_collection(path, profile, digest, stop, emit):
     if digest is None:
         # The scheduled process has no open preview. Recheck the file type.
         check = subprocess.run(
-            [PYTHON, ROOT / "workbook_preview.py", "--file", path],
+            [*worker("preview"), "--file", path],
             capture_output=True,
             check=False,
             text=True,

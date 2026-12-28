@@ -1,7 +1,6 @@
 """GNOME workbook workspace. Run with the system Python."""
 
 import json
-from pathlib import Path
 import subprocess
 import sys
 import threading
@@ -13,15 +12,15 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, GObject, Gtk
 
 import gnome_desktop
-from gnome_monitor import Monitor, ROOT, PYTHON
+from gnome_monitor import Monitor
+from gnome_jobs import worker
 
 FILTERS = ("Все товары", "Конкурент дешевле", "Ошибки", "Неподтверждённые цены")
 
 
 def workbook(path, changes=None, profile=None):
     cmd = [
-        str(PYTHON),
-        str(ROOT / "workbook_preview.py"),
+        *worker("preview"),
         "--file",
         str(path),
     ]

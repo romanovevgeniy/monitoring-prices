@@ -7,6 +7,8 @@ from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 import sqlite3
 
+from history_backup import history_lock
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
     id INTEGER PRIMARY KEY,
@@ -54,7 +56,7 @@ def save_snapshot(database, report, jobs, state):
         return
     path = Path(database)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with closing(sqlite3.connect(path)) as db, db:
+    with history_lock(path), closing(sqlite3.connect(path)) as db, db:
         db.executescript(SCHEMA)
         run = db.execute(
             "INSERT INTO runs(source,category,template,finished,state) VALUES(?,?,?,?,?)",

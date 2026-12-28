@@ -7,12 +7,13 @@ import subprocess
 import threading
 
 from gi.repository import Adw, GLib, Gtk
-from gnome_monitor import ROOT, PYTHON, button
+from gnome_monitor import button
+from gnome_jobs import BOOKS, worker
 
 
 def request(action, **args):
     proc = subprocess.run(
-        [PYTHON, ROOT / "gnome_books.py"],
+        worker("books"),
         input=json.dumps(dict(action=action, args=args)),
         capture_output=True,
         encoding="utf-8",
@@ -93,12 +94,12 @@ def templates(window):
         dialog.close()
         save_new(window, src.name, lambda path: copy_template(src, path), window.load)
 
-    for src in sorted((ROOT / "Таблицы").glob("*.xlsx")):
+    for src in sorted(BOOKS.glob("*.xlsx")):
         title = (
             "Смартфоны и планшеты"
-            if "смартфоны" in src.name
+            if "смартфоны" in src.name or "Smartphones" in src.name
             else "ТВ · samsungstore СПБ"
-            if "СПБ" in src.name
+            if "СПБ" in src.name or "SPB" in src.name
             else "ТВ · Все магазины"
         )
         row = Adw.ActionRow(

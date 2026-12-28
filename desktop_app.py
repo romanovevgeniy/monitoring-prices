@@ -22,6 +22,7 @@ from pathlib import Path
 TOOLS = {"run": "run", "fill_links": "fill_links", "nosimo": "nosimo", "make_links": "make_links_template", "preview": "workbook_preview"}
 if sys.platform == "linux":
     TOOLS["screenshot"] = "screenshot"
+    TOOLS["books"] = "gnome_books"
 
 
 def run_tool_and_exit():

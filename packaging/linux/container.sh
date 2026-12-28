@@ -11,7 +11,7 @@ if [[ $mode == build ]]; then
         ubuntu)
             export DEBIAN_FRONTEND=noninteractive
             apt-get update
-            apt-get install -y --no-install-recommends "${runtime[@]}" binutils curl gzip ruby tar
+            apt-get install -y --no-install-recommends "${runtime[@]}" binutils curl gzip libpython3.12t64 ruby tar
             ;;
         fedora)
             dnf install -y --setopt=install_weak_deps=False "${runtime[@]}" binutils curl gzip \
@@ -31,7 +31,7 @@ if [[ $mode == build ]]; then
     # а PyInstaller — писать spec и сборочные файлы.
     mkdir src
     cp /project/*.py /project/requirements.txt src/
-    cp -r /project/assets /project/docs /project/tests src/
+    cp -r /project/assets /project/docs /project/tests /project/Таблицы src/
     cd src
     uv venv --python 3.12 "$work/venv"
     python="$work/venv/bin/python"
@@ -40,7 +40,7 @@ if [[ $mode == build ]]; then
     "$python" -m PyInstaller --noconfirm --clean --onedir --name MonitoringPrices \
         --add-data assets/icon.png:assets --add-data docs/guide.html:docs \
         --collect-all playwright \
-        --hidden-import run --hidden-import fill_links --hidden-import nosimo \
+        --hidden-import gnome_books --hidden-import run --hidden-import fill_links --hidden-import nosimo \
         --hidden-import make_links_template --hidden-import workbook_preview --hidden-import screenshot \
         desktop_app.py
 
@@ -48,11 +48,7 @@ if [[ $mode == build ]]; then
     install -d "$stage/usr/bin" "$stage/usr/lib/monitoring-prices"
     cp -a dist/MonitoringPrices/. "$stage/usr/lib/monitoring-prices/"
     bash /project/packaging/monitoring-workbooks.sh copy "$stage/usr/lib/monitoring-prices/_internal/workbooks" linux
-    ln -s ../lib/monitoring-prices/MonitoringPrices "$stage/usr/bin/monitoring-prices"
-    install -Dm755 /project/packaging/linux/monitoring-tools "$stage/usr/bin/monitoring-tools"
-    install -Dm644 /project/packaging/linux/monitoring-prices.desktop \
-        "$stage/usr/share/applications/monitoring-prices.desktop"
-    install -Dm644 assets/icon.png "$stage/usr/share/icons/hicolor/512x512/apps/monitoring-prices.png"
+    bash /project/packaging/linux/install-frontend.sh "$stage"
 
     package_type=$format
     options=()
@@ -90,7 +86,7 @@ elif [[ $mode == test ]]; then
             pacman -U --noconfirm "$package"
             ;;
     esac
-    desktop-file-validate /usr/share/applications/monitoring-prices.desktop
+    desktop-file-validate /usr/share/applications/io.github.romanovevgeniy.MonitoringPrices.desktop
     useradd --create-home tester
     runuser -u tester -- xvfb-run -a bash /project/packaging/linux/smoke.sh
 else

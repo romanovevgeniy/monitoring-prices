@@ -212,6 +212,7 @@ def scheduled(key):
             "changes",
             "stopped",
             "missing_links",
+            "resumed",
         ):
             summary[kind] = e
 
@@ -223,6 +224,10 @@ def scheduled(key):
             or "Сбор не завершён. Проверьте магазины и ссылки."
         )
     message = f"Сбор завершён · ошибок: {summary['summary']['errors']}"
+    if "resumed" in summary:
+        message += f" · восстановлено: {summary['resumed']['count']}"
+    if summary["summary"].get("network_errors"):
+        message += f" · сетевых: {summary['summary']['network_errors']}. Проверьте подключение."
     if "missing_links" in summary:
         message += f" · без ссылок: {len(summary['missing_links']['items'])}"
     for kind in ("changes", "notice"):

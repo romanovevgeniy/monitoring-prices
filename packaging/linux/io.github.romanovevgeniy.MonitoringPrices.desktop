@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Price Monitoring
+Name[ru]=Мониторинг цен
+Exec=monitoring-prices %f
+Icon=io.github.romanovevgeniy.MonitoringPrices
+Terminal=false
+Categories=Office;
+MimeType=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;
+X-GNOME-UsesNotifications=true

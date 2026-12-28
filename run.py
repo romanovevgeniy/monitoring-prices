@@ -258,7 +258,7 @@ async def fetch(func, target, url, article, ref, model):
     return await func(target, url=url, article=article, ref_price=ref, model=model)
 
 
-async def run_store(store, items, page, http, results, log, progress, override=None, display_name=None, outcomes=None):
+async def run_store(store, items, page, http, results, log, progress, override=None, display_name=None, outcomes=None, checkpoint=None):
     display_name = display_name or STORES[store]
     func, needs_browser, _ = STORE_IMPL[store]
     lo, hi = DELAY["browser" if needs_browser else "http"]
@@ -267,16 +267,24 @@ async def run_store(store, items, page, http, results, log, progress, override=N
         func = override
     failed = []
 
-    def report(item, res, status, retry=False):
+    def report(item, res, status, retry=False, restored_at=None):
+        nonlocal checkpoint
         tname, row, article, *_ = item
+        stamp = restored_at or datetime.now().astimezone().isoformat(timespec="seconds")
+        if checkpoint and not restored_at and status in ("ok", "нет"):
+            try:
+                checkpoint.save(store, row, res, stamp)
+            except (OSError, ValueError) as error:
+                checkpoint = None
+                emit("notice", message=f"Не удалось сохранить промежуточные цены. {error}")
         if outcomes is not None:
             outcomes[tname,article,store]=dict(status={'ok':'ok','нет':'missing','ошибка':'error','пропущено':'pending'}[status],
-                note=res.note,checkedAt=datetime.now().astimezone().isoformat(timespec='seconds'),url=res.url)
+                note=res.note,checkedAt=stamp,url=res.url)
         if retry:
             progress.retried(store, status)
         line = progress.line() if retry else progress.tick(store, status)
         price = res.price if res.price is not None else "-"
-        mark = " (повтор)" if retry else ""
+        mark = " (восстановлено)" if restored_at else " (повтор)" if retry else ""
         print(f"{line} [{display_name:<24}] {article:<22} {status:<6} {price} {res.note}{mark}", flush=True)
         emit("item", store=display_name, table=tname, article=article, status=status, price=res.price, note=res.note,
              url=res.url, done=progress.done, total=progress.total, eta=progress.eta_sec, retry=retry)
@@ -294,6 +302,12 @@ async def run_store(store, items, page, http, results, log, progress, override=N
 
     for item in items:
         tname, row, article, url, ref, model = item
+        cached = checkpoint.read(store, row) if checkpoint else None
+        if cached:
+            res, stamp = cached
+            results.setdefault(tname, {})[(row, store)] = res
+            report(item, res, "ok" if res.price is not None else "нет", restored_at=stamp)
+            continue
         if url == MISSING_LINK:
             report(item,Result(None,'','Нет ссылки на товар. Заполните файл ссылок и запустите сбор.'),'пропущено')
             continue
@@ -388,7 +402,19 @@ async def main(args):
     progress = Progress({k: len(v) for k, v in jobs.items()})
     print(f"Всего: {progress.total} проверок\n")
     emit("plan", total=progress.total, stores=[{"name": labels[k], "total": len(v)} for k, v in jobs.items()])
-    need_browser = any(STORE_IMPL[s][1] and any(item[3]!=MISSING_LINK for item in items) for s,items in jobs.items())
+    checkpoint = None
+    if getattr(args, "history_db", None) and args.file and not getattr(args, "retry_report", None):
+        from collection_checkpoint import Checkpoint
+        try:
+            checkpoint = Checkpoint(args.history_db, args.file, args.template, jobs, args.root)
+            recovered = sum(bool(checkpoint.read(key, item[1])) for key, items in jobs.items() for item in items)
+            if recovered:
+                emit("resumed", count=recovered)
+        except OSError as error:
+            emit("notice", message=f"Промежуточное сохранение недоступно. {error}")
+    need_browser = any(STORE_IMPL[s][1] and any(
+        item[3] != MISSING_LINK and not (checkpoint and checkpoint.read(s, item[1]))
+        for item in items) for s, items in jobs.items())
     async with make_http_client() as http, async_playwright() as pw:
         ctx = None
         if need_browser:
@@ -407,7 +433,7 @@ async def main(args):
             page = await ctx.new_page() if ctx and STORE_IMPL[store][1] else None
             tasks.append(asyncio.create_task(run_store(store, items, page, http, results, log, progress,
                                                             override=fetch_spb if spb else None,
-                                                            display_name=labels[store],outcomes=outcomes_by_item)))
+                                                            display_name=labels[store],outcomes=outcomes_by_item,checkpoint=checkpoint)))
         stopped = False
 
         def stop():
@@ -449,6 +475,11 @@ async def main(args):
         changed = (write_report(t, src, dst, results[t["name"]], previous_source=getattr(args,"retry_report",None)) if spb else
                    write_table(t, dst if dst.exists() else (getattr(args,"retry_report",None) or src), dst, results[t["name"]], base_src_path=src))
         print(f"Сохранено: {dst}  (изменено ячеек: {changed})")
+        if checkpoint:
+            try:
+                checkpoint.clear()
+            except OSError as error:
+                emit("notice", message=f"Не удалось удалить промежуточные цены. {error}")
         try:
             report = write_run_report(t,src,dst,jobs,outcomes_by_item,previous_source=getattr(args,'retry_report',None))
         except Exception as error:
@@ -464,6 +495,11 @@ async def main(args):
                     snapshot = save_snapshot(args.history_db, report, jobs, state)
                     if snapshot:
                         emit("history", run=snapshot)
+                        try:
+                            from history_backup import backup
+                            backup(args.history_db)
+                        except Exception as error:
+                            emit("notice", message="История записана, но резервная копия не обновлена. " + str(error))
                 except Exception as error:
                     emit("notice", message="Excel сохранён, но запись истории не удалась. " + str(error))
         emit("saved", table=t["name"], path=str(dst), changed=changed)
@@ -488,7 +524,11 @@ async def main(args):
     print("\n" + progress.summary())
     errors = sum(c["ошибка"] for c in progress.by_store.values())
     print(f"Лог: {log_path}  (ошибок: {errors}; в ячейках с ошибкой оставлены старые значения)")
-    emit("summary", errors=errors, log=str(log_path),
+    network_errors = sum(
+        record["status"] == "error" and failure_message(record["note"])["code"] in ("network", "timeout", "offline", "resolution")
+        for record in outcomes_by_item.values()
+    )
+    emit("summary", errors=errors, log=str(log_path),network_errors=network_errors,
          stores={labels[k]: dict(v) for k, v in progress.by_store.items()})
     if task_errors:
         raise RuntimeError("Сбор завершён не полностью: " + "; ".join(task_errors))
