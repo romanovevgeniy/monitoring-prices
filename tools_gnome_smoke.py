@@ -118,6 +118,29 @@ with tempfile.TemporaryDirectory() as d:
 
     phone = Path(d) / "Телефоны.xlsx"
     copy_template(next(Path("Таблицы").glob("*смартфоны*")), phone)
+    w.set_default_size(420, 620)
+    w.load(phone)
+    spin()
+    assert w.store.get_visible() and not w.monitor.start.get_visible()
+    assert w.monitor.settings.has_css_class("suggested-action")
+    columns = w.view.get_columns()
+    w.mode.set_selected(3)
+    w.store.set_selected(1)
+    spin()
+    assert columns.get_n_items() == 3 and columns.get_item(2).get_title() == "Цена"
+    assert w.filtered.get_n_items() == sum(
+        row["statuses"][1]["code"] not in ("fresh", "unavailable")
+        for row in w.data["rows"]
+    )
+    w.load(f)
+    spin()
+    assert not w.store.get_visible() and columns.get_item(2).get_visible()
+    w.load(phone)
+    spin()
+    w.set_default_size(1030, 700)
+    spin()
+    assert not w.store.get_visible()
+    assert columns.get_n_items() == len(w.data["columns"]) + 2
     links = Path(d) / "Выбранные.xlsx"
     subprocess.run(
         [

@@ -255,6 +255,11 @@ class Monitor:
         for item in (self.nosimo, self.edit, self.fill, self.copies):
             item.set_sensitive(not w.busy and not w.edits)
         self.settings.set_sensitive(not w.busy and not w.edits)
+        self.start.set_visible(bool(profile) or bool(self.stop))
+        if profile:
+            self.settings.remove_css_class("suggested-action")
+        else:
+            self.settings.add_css_class("suggested-action")
         self.start.set_sensitive(not w.busy and not w.edits and bool(profile))
         self.list.set_sensitive(not w.busy)
         if not profile:

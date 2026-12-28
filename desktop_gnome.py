@@ -9,7 +9,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gio, GLib, GObject, Gtk
+from gi.repository import Adw, Gio, GLib, GObject, Gtk, Pango
 
 import gnome_desktop
 from gnome_monitor import Monitor
@@ -40,9 +40,17 @@ def workbook(path, changes=None, profile=None):
     return json.loads(result.stdout)
 
 
-def matches(row, query, mode):
+def matches(row, query, mode, store=None):
     if query not in row["article"].casefold():
         return False
+    if store is not None:
+        code = row["statuses"][store]["code"]
+        return (
+            True,
+            row["lower"][store],
+            code == "error",
+            code not in ("fresh", "unavailable"),
+        )[mode]
     codes = {s["code"] for s in row["statuses"]}
     return (
         True,
@@ -140,6 +148,11 @@ class Window(Adw.ApplicationWindow):
         self.mode = Gtk.DropDown.new_from_strings(FILTERS)
         self.mode.connect("notify::selected", self.refresh)
         bar.append(self.mode)
+        self.compact = False
+        self.store = Gtk.DropDown(visible=False, tooltip_text="Магазин для сравнения")
+        self.store.update_property([Gtk.AccessibleProperty.LABEL], ["Магазин"])
+        self.store.connect("notify::selected", lambda *_: self.sync_columns())
+        bar.append(self.store)
         self.products = Gio.ListStore.new(Product)
         self.filtered = Gtk.FilterListModel(model=self.products)
         self.view = Gtk.ColumnView(
@@ -171,7 +184,6 @@ class Window(Adw.ApplicationWindow):
             (self.open_button, "document-open-symbolic"),
             (self.save_button, "document-save-symbolic"),
             (self.monitor.history, "document-open-recent-symbolic"),
-            (self.monitor.settings, "emblem-system-symbolic"),
         ]:
             label = widget.get_label()
             widget.update_property([Gtk.AccessibleProperty.LABEL], [label])
@@ -179,7 +191,28 @@ class Window(Adw.ApplicationWindow):
             compact.connect(
                 "unapply", lambda _, b=widget, text=label: b.set_label(text)
             )
+        compact.connect("apply", lambda _: self.set_compact(True))
+        compact.connect("unapply", lambda _: self.set_compact(False))
         self.add_breakpoint(compact)
+
+    def set_compact(self, compact):
+        self.compact = compact
+        self.sync_columns()
+
+    def sync_columns(self):
+        columns = self.view.get_columns()
+        if columns.get_n_items() < 2:
+            return
+        while columns.get_n_items() > 2:
+            self.view.remove_column(columns.get_item(2))
+        stores = self.data["columns"]
+        self.store.set_visible(self.compact and len(stores) > 1)
+        if self.store.get_visible():
+            self.column("Цена", self.store.get_selected())
+        else:
+            for i, store in enumerate(stores):
+                self.column(store["name"], i)
+        self.refresh()
 
     def close_requested(self, *_):
         if self.busy:
@@ -322,6 +355,8 @@ class Window(Adw.ApplicationWindow):
         threading.Thread(target=run, daemon=True).start()
 
     def display(self, data):
+        previous = self.store.get_selected_item()
+        name = previous.get_string() if previous else None
         self.data = data
         profile = self.monitor.saved.get(self.path)
         self.heading.set_title(profile["name"] if profile else data["filename"])
@@ -330,21 +365,25 @@ class Window(Adw.ApplicationWindow):
         columns = self.view.get_columns()
         while columns.get_n_items():
             self.view.remove_column(columns.get_item(0))
+        names = [col["name"] for col in data["columns"]]
+        self.store.set_model(Gtk.StringList.new(names))
+        if name in names:
+            self.store.set_selected(names.index(name))
+        self.filtered.set_filter(None)
         self.products.splice(
             0, self.products.get_n_items(), [Product(r) for r in data["rows"]]
         )
         self.column("Артикул", -2)
         self.column("НОСИМО", -1)
-        for i, col in enumerate(data["columns"]):
-            self.column(col["name"], i)
-        self.refresh()
+        self.sync_columns()
         self.stack.set_visible_child_name("table")
 
     def refresh(self, *_):
         query = self.search.get_text().strip().casefold()
         mode = self.mode.get_selected()
+        store = self.store.get_selected() if self.store.get_visible() else None
         self.filtered.set_filter(
-            Gtk.CustomFilter.new(lambda p: matches(p.row, query, mode))
+            Gtk.CustomFilter.new(lambda p: matches(p.row, query, mode, store))
         )
         self.results.set_visible_child_name(
             "rows" if self.filtered.get_n_items() else "empty"
@@ -448,7 +487,11 @@ class Window(Adw.ApplicationWindow):
         def setup(_, item):
             if index == -1 and report_view is None:
                 entry = Gtk.Entry(
-                    xalign=0, width_chars=10, has_frame=True, valign=Gtk.Align.CENTER
+                    xalign=1,
+                    width_chars=8,
+                    max_width_chars=10,
+                    has_frame=True,
+                    valign=Gtk.Align.CENTER,
                 )
                 entry.connect("changed", changed)
                 item.set_child(entry)
@@ -469,13 +512,13 @@ class Window(Adw.ApplicationWindow):
                 link.connect("clicked", show_product)
                 item.set_child(link)
             elif index == -1:
-                item.set_child(Gtk.Label(xalign=0, selectable=True))
+                item.set_child(Gtk.Label(xalign=1, selectable=True))
             else:
                 box = Gtk.Box(
                     orientation=Gtk.Orientation.VERTICAL, margin_top=6, margin_bottom=6
                 )
-                box.append(Gtk.Label(xalign=0))
-                status = Gtk.Label(xalign=0)
+                box.append(Gtk.Label(xalign=1, css_classes=["numeric"]))
+                status = Gtk.Label(xalign=1)
                 status.add_css_class("caption")
                 box.append(status)
                 item.set_child(box)
@@ -495,6 +538,15 @@ class Window(Adw.ApplicationWindow):
             child = item.get_child()
             if index == -2:
                 child.set_label(row["article"])
+                label = child.get_child()
+                attrs = Pango.AttrList()
+                attrs.insert(Pango.attr_insert_hyphens_new(False))
+                label.set_attributes(attrs)
+                label.set_wrap(True)
+                label.set_wrap_mode(Pango.WrapMode.CHAR)
+                label.set_xalign(0)
+                label.set_max_width_chars(22)
+                child.set_tooltip_text("Динамика цены · " + row["article"])
             elif index == -1 and report_view is not None:
                 child.set_text(row["baseDisplay"])
             elif index == -1:
@@ -510,7 +562,9 @@ class Window(Adw.ApplicationWindow):
                 price.set_text(
                     ("↓ " if row["lower"][index] else "") + row["prices"][index]
                 )
-                price.set_css_classes(["error"] if row["lower"][index] else [])
+                price.set_css_classes(
+                    ["numeric", "error"] if row["lower"][index] else ["numeric"]
+                )
                 label = child.get_last_child()
                 label.set_text(status["label"])
                 label.set_css_classes(
