@@ -219,14 +219,16 @@ book.save(sys.argv[1])
     spin()
     confirm = w.get_visible_dialog()
     assert isinstance(confirm, Adw.AlertDialog)
-    confirm.emit("response", "restore")
-    confirm.force_close()
+    # Activate the actual button so Adwaita closes the confirmation before
+    # the response handler presents the next dialog.
+    next(b for b in entries(confirm, Gtk.Button)
+         if b.get_label() == "Восстановить").emit("clicked")
     for _ in range(8):
         spin()
         if not w.get_visible_dialog():
             break
     assert next(folder(gnome_jobs.DATABASE).glob("before-*.sqlite3")).is_file()
-    assert w.get_visible_dialog() is None
+    assert w.get_visible_dialog() is None, w.get_visible_dialog().get_title()
     w.show_report(w.monitor.report)
     spin()
     dialog = w.get_visible_dialog()
