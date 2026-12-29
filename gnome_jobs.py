@@ -56,6 +56,8 @@ def run_collection(path, profile, digest, stop, emit):
         "--template",
         profile["template"],
     ]
+    if profile.get("parallel") or digest is None:
+        cmd.append("--parallel")
     if profile["template"] == "all":
         if not profile["stores"]:
             raise ValueError("Выберите магазины.")

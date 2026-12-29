@@ -258,7 +258,7 @@ async def fetch(func, target, url, article, ref, model):
     return await func(target, url=url, article=article, ref_price=ref, model=model)
 
 
-async def run_store(store, items, page, http, results, log, progress, override=None, display_name=None, outcomes=None, checkpoint=None):
+async def run_store(store, items, page, http, results, log, progress, override=None, display_name=None, outcomes=None, checkpoint=None, pacing=None):
     display_name = display_name or STORES[store]
     func, needs_browser, _ = STORE_IMPL[store]
     lo, hi = DELAY["browser" if needs_browser else "http"]
@@ -294,6 +294,9 @@ async def run_store(store, items, page, http, results, log, progress, override=N
     async def attempt(item):
         tname, row, article, url, ref, model = item
         try:
+            if pacing:
+                from collection_slots import pace_store
+                await pace_store(pacing, store, lo)
             res = await fetch(func, target, url, article, ref, model)
             results.setdefault(tname, {})[(row, store)] = res
             return res, "ok" if res.price is not None else "нет"
@@ -370,8 +373,29 @@ async def bring_to_front(page):
         pass
 
 
+def report_file(root, table):
+    src = Path(table["file"])
+    name = f"{src.stem} — samsungstore СПБ.xlsx" if table.get("template") == TV_SPB else src.name
+    return layout.table_dir(root, table["name"]) / name
+
+
 async def main(args):
+    from collection_slots import collection_slot
+
     tables = selected_tables(args)
+    if not args.root or not args.file:
+        return await collect_tables(args, tables)
+    table = tables[0]
+    dst = report_file(args.root, table)
+    resources = [args.file, dst]
+    if table.get("template") != TV_SPB:
+        resources.append(args.links or Path(args.root) / layout.LINKS_DIR / layout.LINKS_NAMES[table["name"]])
+    with collection_slot(ROOT / ".collection-locks", resources) as slot:
+        await collect_tables(args, tables, slot, dst)
+
+
+async def collect_tables(args, tables, slot=0, destination=None):
+    browser_profile = PROFILE_DIR.with_name(PROFILE_DIR.name + "-2") if slot else PROFILE_DIR
     spb = any(t.get("template") == TV_SPB for t in tables)
     labels = dict(STORES)
     if spb:
@@ -380,7 +404,7 @@ async def main(args):
             raise ValueError("Для шаблона СПБ доступен только samsungstore")
         print("Шаблон: samsungstore · Санкт-Петербург. Сравнение с НОСИМО.")
     stores_mod.ANTIBOT_HOOK = antibot_hook({})
-    if not await refresh_mvideo_links(args, tables):
+    if not await refresh_mvideo_links(args, tables, browser_profile):
         return
     links = load_all_links(args, tables)
     jobs = build_jobs(args, links, tables)
@@ -420,7 +444,7 @@ async def main(args):
         if need_browser:
             # Видимое окно: в headless-режиме Wildberries и Ozon не пропускают антибот
             ctx = await pw.chromium.launch_persistent_context(
-                str(PROFILE_DIR), channel="chrome", headless=False, locale="ru-RU",
+                str(browser_profile), channel="chrome", headless=False, locale="ru-RU",
                 viewport={"width": 1400, "height": 900},
                 args=["--disable-blink-features=AutomationControlled"])
         tasks = []
@@ -433,7 +457,8 @@ async def main(args):
             page = await ctx.new_page() if ctx and STORE_IMPL[store][1] else None
             tasks.append(asyncio.create_task(run_store(store, items, page, http, results, log, progress,
                                                             override=fetch_spb if spb else None,
-                                                            display_name=labels[store],outcomes=outcomes_by_item,checkpoint=checkpoint)))
+                                                            display_name=labels[store],outcomes=outcomes_by_item,checkpoint=checkpoint,
+                                                            pacing=ROOT / ".collection-locks" if destination else None)))
         stopped = False
 
         def stop():
@@ -466,7 +491,7 @@ async def main(args):
         src = Path(t["file"])
         # Основная папка: <день>/ТВ/<исходник>; --out: <папка с датой>/<исходник>; results/ — с датой в имени
         if args.root:
-            dst = layout.table_dir(args.root, t["name"]) / (f"{src.stem} — samsungstore СПБ.xlsx" if spb else src.name)
+            dst = destination or report_file(args.root, t)
             dst.parent.mkdir(parents=True, exist_ok=True)
         else:
             dst = out / (f"{src.stem} — samsungstore СПБ_{stamp}.xlsx" if spb else
@@ -506,8 +531,11 @@ async def main(args):
         png = layout.screenshot_path(args.root, t["name"]) if args.root else out / "Скриншоты" / f"{dst.stem}.png"
         if args.root and spb:
             png = png.with_name("ТВ — samsungstore СПБ.png")
+        separate = destination if slot or getattr(args, "parallel", False) else None
+        if separate:
+            png = png.parent / t["name"] / dst.with_suffix(".png").name
         if args.root and not spb:
-            layout.snapshot_links(args.root, t["name"], args.links)
+            layout.snapshot_links(args.root, t["name"], args.links, report=separate)
         try:
             await screenshot(dst, png)
             print(f"Скриншот: {png}")
@@ -516,7 +544,7 @@ async def main(args):
             print(f"Скриншот не получился: {e}")
     log_dir = layout.logs_dir(args.root) if args.root else out
     log_dir.mkdir(parents=True, exist_ok=True)
-    log_path = log_dir / f"Лог {datetime.now():%Y-%m-%d %H-%M-%S}.csv"
+    log_path = log_dir / f"Лог {datetime.now():%Y-%m-%d %H-%M-%S-%f}.csv"
     with open(log_path, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f, delimiter=";")
         w.writerow(["время", "таблица", "артикул", "магазин", "статус", "цена", "ссылка", "примечание"])
@@ -537,7 +565,7 @@ async def main(args):
 MVIDEO_REFRESH_LABEL = "М.Видео: обновление ссылок"
 
 
-async def refresh_mvideo_links(args, tables):
+async def refresh_mvideo_links(args, tables, browser_profile=PROFILE_DIR):
     """Смартфоны: перед сбором цен заново выбираем ссылки М.Видео — у продавцов маркетплейса самое дешёвое
     предложение меняется каждый день (распродано, другой продавец). False — пользователь остановил прогон."""
     phone_tables = [t for t in tables if t.get("autofill") == "phones" and "mvideo" in t["price_cols"]]
@@ -558,7 +586,7 @@ async def refresh_mvideo_links(args, tables):
         print(f"Обновляю ссылки М.Видео: {Path(t['file']).name}")
         try:
             await fill_links.fill(argparse.Namespace(
-                file=t["file"], links=str(links_path(args, t["name"])), stores="mvideo",
+                browser_profile=browser_profile, file=t["file"], links=str(links_path(args, t["name"])), stores="mvideo",
                 only_empty=False, only_missing=False, json=False, stop_file=args.stop_file))
         except Exception as e:  # не получилось — собираем цены по прежним ссылкам
             print(f"Ссылки М.Видео не обновлены ({type(e).__name__}: {e}) — цены по прежним ссылкам")
@@ -587,6 +615,7 @@ def parse_args():
     p.add_argument("--no-links-refresh", action="store_true",
                    help="смартфоны: не обновлять ссылки М.Видео перед сбором цен")
     p.add_argument("--json", action="store_true", help="события прогресса для приложения")
+    p.add_argument("--parallel", action="store_true", help="Разделять снимки и копии ссылок по книгам")
     p.add_argument("--history-db", help="Локальная база SQLite для сравнения запусков")
     p.add_argument("--stop-file", help="если файл появится — остановиться и сохранить собранное")
     a = p.parse_args()

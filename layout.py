@@ -10,7 +10,7 @@
             ТВ/                      таблица ТВ с ценами
             Смартфоны/               таблица смартфонов с ценами
             Ссылки/                  копия файлов ссылок, по которым собирались цены в этот день
-            Скриншоты/               ТВ.png, Смартфоны.png
+            Скриншоты/               снимки по книгам
             Логи/
 """
 import shutil
@@ -55,11 +55,13 @@ def links_file(root, table_name, legacy=None):
     return path
 
 
-def snapshot_links(root, table_name, source=None):
+def snapshot_links(root, table_name, source=None, *, report=None):
     """Копия файла ссылок в папку дня: по каким ссылкам собирались цены (повторный запуск в тот же день — обновляет)."""
     src = Path(source) if source else links_file(root, table_name)
     if src.exists():
         dst = day_dir(root) / LINKS_DIR / src.name
+        if report is not None:
+            dst = dst.parent / table_name / report.stem / dst.name
         dst.parent.mkdir(parents=True, exist_ok=True)
         if src.resolve() != dst.resolve():
             shutil.copy2(src, dst)

@@ -110,6 +110,7 @@ public sealed partial class MainWindow : Window
         busy = true;
         Notice.IsOpen = false;
         Workspace.IsEnabled = OpenButton.IsEnabled = Welcome.IsEnabled = false;
+        PairStart.IsEnabled = false;
         ReportButton.IsEnabled = Results.IsEnabled = Retry.IsEnabled = Start.IsEnabled = false;
         Progress.Visibility = Visibility.Visible;
         Progress.IsIndeterminate = true;
@@ -221,7 +222,7 @@ public sealed partial class MainWindow : Window
         if (edits.Count != 0 && !await Confirm("Отменить правки?", "Несохранённые цены будут потеряны.", "Продолжить")) return;
         var data = await Worker.Preview(file, template);
         bool same = source == file;
-        if (!same) links = "";
+        if (!same) { links = ""; first = null; }
         bool fixedSpb = template == "all" ? data.Template == Spb : same && !Template.IsEnabled;
         source = file;
         book = data;
@@ -290,6 +291,14 @@ public sealed partial class MainWindow : Window
         Start.Content = "Собрать цены";
         bool ready = Selected(Stores).Length > 0 && book.Rows.Length > 0 && (book.Template != Spb || City.IsChecked == true);
         Start.IsEnabled = ready;
+        FirstName.Visibility = Show(first != null);
+        FirstName.Text = first == null ? "" : "Первая таблица · " + first.Source;
+        PairSelect.Content = first == null ? "Добавить вторую таблицу…" : "Убрать первую таблицу";
+        PairSelect.IsEnabled = first != null || ready;
+        PairStart.Visibility = Show(first != null && !showingReport);
+        PairStart.Content = "Собрать обе";
+        PairStart.IsEnabled = ready;
+        if (first != null) Start.Content = "Только текущую";
         Retry.Visibility = Show(canRetry && ready && edits.Count == 0);
         if (!ready) Status.Text = book.Rows.Length == 0 ? "В книге нет товаров" :
             book.Template == Spb ? "Подтвердите выбор города" : "Выберите хотя бы один магазин";
@@ -404,6 +413,8 @@ public sealed partial class MainWindow : Window
         Subtitle.Text = book!.Table + " · " + source;
         report = "";
         canRetry = false;
+        PairRows.Children.Clear();
+        PairRows.Visibility = Visibility.Collapsed;
         Files.Items.Clear();
         Results.Visibility = Visibility.Collapsed;
     }
@@ -596,6 +607,19 @@ public sealed partial class MainWindow : Window
                 throw new Exception("report");
             SwitchReport(this, new RoutedEventArgs());
             if (!showingReport || Products.Items.Count == 0) throw new Exception("report view");
+            SwitchReport(this, new RoutedEventArgs());
+            var original = await CaptureCollection();
+            var second = Path.Combine(temp.Path, "Вторая.xlsx");
+            File.Copy(file, second);
+            await LoadBook(second);
+            links = Path.Combine(temp.Path, "Другие ссылки.xlsx");
+            File.Copy(destination, links);
+            foreach (var box in Stores.Children.OfType<CheckBox>())
+                box.IsChecked = (string)box.Tag == "mts";
+            await RunPair(original, await CaptureCollection());
+            if (Files.Items.Count < 4 || PairRows.Children.Count != 2 ||
+                !Directory.GetFiles(temp.Path, "Вторая.xlsx", SearchOption.AllDirectories).Any(p => p != second))
+                throw new Exception("parallel reports");
         }
         catch (Exception ex)
         {

@@ -12,19 +12,21 @@ from pathlib import Path
 
 @contextmanager
 def history_lock(path):
-    """Coordinate writers and atomic replacements on Linux."""
-    if os.name != "posix":
-        yield
-        return
-    import fcntl
+    """Coordinate writers and atomic replacements across worker processes."""
 
     with Path(str(path) + ".lock").open("a") as lock:
         deadline = time.monotonic() + 5
         while True:
             try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if os.name == "nt":
+                    import msvcrt
+                    lock.seek(0)
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
-            except BlockingIOError:
+            except (PermissionError, BlockingIOError):
                 if time.monotonic() > deadline:
                     raise TimeoutError(
                         "История занята. Повторите операцию после сбора."

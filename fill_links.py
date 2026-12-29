@@ -248,7 +248,7 @@ async def fill(args):
 
     async with async_playwright() as pw, make_http_client() as http:
         ctx = await pw.chromium.launch_persistent_context(
-            str(run.PROFILE_DIR), channel="chrome", headless=False, locale="ru-RU",
+            str(getattr(args, "browser_profile", run.PROFILE_DIR)), channel="chrome", headless=False, locale="ru-RU",
             viewport={"width": 1400, "height": 900}, args=["--disable-blink-features=AutomationControlled"])
         tasks = [asyncio.create_task(do_store(s, await ctx.new_page() if s in BROWSER_STORES else None, http))
                  for s in stores]

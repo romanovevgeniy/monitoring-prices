@@ -146,13 +146,12 @@ def save_profiles(file, old, new):
 
 @contextmanager
 def job_lock(directory, path, profile):
-    """Serialize jobs that share the source, browser profile or links file."""
+    """Serialize jobs that share the source or links file."""
     from contextlib import ExitStack
 
     directory.mkdir(parents=True, exist_ok=True)
     resources = {identity(Path(path).resolve())}
     if profile.get("template") == "all":
-        resources.add("chrome")
         if profile.get("links"):
             resources.add(identity(Path(profile["links"]).resolve()))
     with ExitStack() as stack:
@@ -162,7 +161,7 @@ def job_lock(directory, path, profile):
                 fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise RuntimeError(
-                    "Книга или профиль Chrome уже используется другим сбором."
+                    "Книга или файл ссылок уже используется другим сбором."
                 ) from None
         yield
 

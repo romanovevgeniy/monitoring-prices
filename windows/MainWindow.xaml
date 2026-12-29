@@ -50,6 +50,8 @@
        <Button Content="Подобрать ссылки" Click="Fill" HorizontalAlignment="Stretch"/>
       </StackPanel>
       <Button Content="Обновить НОСИМО…" Click="UpdateBase" HorizontalAlignment="Stretch"/>
+      <TextBlock x:Name="FirstName" TextWrapping="Wrap" Visibility="Collapsed"/>
+      <Button x:Name="PairSelect" HorizontalAlignment="Stretch" Click="AddSecond" Content="Добавить вторую таблицу…"/>
       <ToggleSwitch x:Name="Awake" Header="Не засыпать при сборе" OnContent="Включено" OffContent="Выключено"/>
       <Button Content="Создать из шаблона…" Click="NewBook" Style="{ThemeResource SubtleButtonStyle}"/>
      </StackPanel>
@@ -77,7 +79,10 @@
     </Grid>
    </Grid>
   </SplitView>
-  <ProgressBar Grid.Row="3" x:Name="Progress" Visibility="Collapsed"/>
+  <StackPanel Grid.Row="3" Spacing="6">
+   <StackPanel x:Name="PairRows" Spacing="4" Visibility="Collapsed"/>
+   <ProgressBar x:Name="Progress" Visibility="Collapsed"/>
+  </StackPanel>
   <Grid Grid.Row="4" ColumnSpacing="12">
    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <TextBlock x:Name="Status" VerticalAlignment="Center" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"/>
@@ -85,6 +90,7 @@
     <Button x:Name="ReportButton" Visibility="Collapsed" Content="Отчёт" Click="SwitchReport"/>
     <DropDownButton x:Name="Results" Content="Результаты" Visibility="Collapsed"><DropDownButton.Flyout><MenuFlyout x:Name="Files"/></DropDownButton.Flyout></DropDownButton>
     <Button x:Name="Retry" Content="Повторить ошибки" Visibility="Collapsed" Click="RetryPrices"/>
+    <Button x:Name="PairStart" Visibility="Collapsed" Click="CollectPair" Content="Собрать обе" Style="{ThemeResource AccentButtonStyle}"/>
     <Button x:Name="Start" Visibility="Collapsed" Click="Collect" Content="Собрать цены" Style="{ThemeResource AccentButtonStyle}"/>
    </StackPanel>
   </Grid>

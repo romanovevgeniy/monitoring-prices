@@ -397,6 +397,52 @@ book.save(sys.argv[1])
         release.assert_called_once_with(123)
         assert w.monitor.stopped and w.view.get_sensitive()
         assert w.monitor.status.get_text() == "Сбор остановлен"
+    import gnome_pair
+    import threading
+
+    second = str(Path(d) / "second.xlsx")
+    both = threading.Barrier(2, timeout=5)
+    flags = {}
+
+    def pair_worker(path, settings, digest, stop, emit):
+        flags[path] = stop
+        both.wait()
+        emit(dict(type="item", store="МТС", article="TEST", price=123, done=1, total=2))
+        if path == second:
+            wait_for_stop(path, settings, digest, stop, emit)
+        else:
+            emit({"type": "summary", "errors": 0, "log": str(Path(d) / "test.csv")})
+
+    with patch.dict(w.monitor.saved, {second: dict(profile, name="Вторая", links="")}), patch.object(
+        gnome_pair, "collect", pair_worker
+    ):
+        w.monitor.update()
+        assert w.monitor.pair.get_visible()
+        w.monitor.pair.emit("clicked")
+        dialog = w.get_visible_dialog()
+        dialog.emit("response", "start")
+        dialog.close()
+        assert w.busy
+        w.monitor.pair_rows.get_last_child().get_last_child().emit("clicked")
+        spin()
+        assert len(set(flags.values())) == 2
+        prices = w.monitor.pair_rows.get_first_child().get_first_child().get_next_sibling()
+        assert prices.get_sensitive()
+        prices.popup()
+        spin()
+        assert any("123 ₽" in item.get_text() for item in entries(prices.get_popover(), Gtk.Label))
+        prices.popdown()
+        assert "Готово" in w.monitor.pair_rows.get_first_child().get_first_child().get_text()
+        assert "Остановлено" in w.monitor.pair_rows.get_last_child().get_first_child().get_text()
+        assert w.monitor.stop is None and w.view.get_sensitive()
+        with patch.object(gnome_pair, "collect", wait_for_stop):
+            gnome_pair.start(w.monitor, second)
+            w.monitor.launch()
+            spin()
+            for row in (w.monitor.pair_rows.get_first_child(), w.monitor.pair_rows.get_last_child()):
+                assert "Остановлено" in row.get_first_child().get_text()
+        assert not w.busy and w.monitor.stop_pair is None
+
     with patch("gnome_schedule.systemctl") as ctl:
         w.monitor.configure()
         spin()

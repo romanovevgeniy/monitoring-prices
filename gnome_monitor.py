@@ -158,6 +158,13 @@ class Monitor:
         self.start = button("Собрать цены", self.launch)
         self.start.add_css_class("suggested-action")
         buttons.append(self.start)
+        import gnome_pair
+
+        self.stop_pair = None
+        self.pair = button("Собрать две таблицы…", lambda: gnome_pair.choose(self))
+        page.append(self.pair)
+        self.pair_rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, visible=False)
+        page.append(self.pair_rows)
         self.progress = Gtk.ProgressBar(visible=False)
         page.append(self.progress)
         self.outputs = box()
@@ -338,7 +345,9 @@ class Monitor:
             self.settings.remove_css_class("suggested-action")
         else:
             self.settings.add_css_class("suggested-action")
-        self.start.set_sensitive(not w.busy and not w.edits and bool(profile))
+        self.start.set_sensitive(bool(self.stop_pair) or (not w.busy and not w.edits and bool(profile)))
+        self.pair.set_visible(bool(profile) and len(self.saved) > 1 and not w.busy)
+        self.pair.set_sensitive(not w.edits)
         self.list.set_sensitive(not w.busy)
         if not profile:
             self.message("Настройте сбор цен")
@@ -347,7 +356,13 @@ class Monitor:
         self.status.set_text(text)
         self.status.set_tooltip_text(text)
 
+    def clear_pair(self):
+        self.pair_rows.set_visible(False)
+        while self.pair_rows.get_first_child():
+            self.pair_rows.remove(self.pair_rows.get_first_child())
+
     def loaded(self):
+        self.clear_pair()
         self.mark_current()
         p = self.saved.get(self.w.path)
         self.outputs.set_visible(False)
@@ -634,6 +649,9 @@ class Monitor:
 
     def launch(self, operation="prices", retry=None):
         w = self.w
+        if self.stop_pair:
+            self.stop_pair()
+            return
         if self.stop:
             try:
                 self.stop.touch()
@@ -683,6 +701,7 @@ class Monitor:
             if not supported:
                 w.error("Для выбранных магазинов подбор ссылок не требуется.")
                 return
+        self.clear_pair()
         self.operation = operation
         self.changed = 0
         folder = tempfile.TemporaryDirectory()
