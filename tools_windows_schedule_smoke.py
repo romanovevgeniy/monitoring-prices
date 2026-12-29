@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 from openpyxl import Workbook
 
@@ -40,8 +41,16 @@ with tempfile.TemporaryDirectory() as folder:
     name = "MonitoringPrices-" + plan["id"]
     try:
         subprocess.run(["schtasks.exe", "/Query", "/TN", name], check=True, stdout=subprocess.DEVNULL)
-        subprocess.run([home / "MonitoringPrices.exe", "--scheduled", plan["id"]], check=True, timeout=100)
-        saved = next(item for item in schedule("list") if item["id"] == plan["id"])
+        subprocess.run(["schtasks.exe", "/Run", "/TN", name], check=True)
+        deadline = time.monotonic() + 100
+        while True:
+            saved = next(item for item in schedule("list") if item["id"] == plan["id"])
+            if "Ошибок:" in saved["last"] or "Ошибка ·" in saved["last"]:
+                break
+            if time.monotonic() >= deadline:
+                subprocess.run(["schtasks.exe", "/Query", "/TN", name, "/V", "/FO", "LIST"])
+                raise TimeoutError("Планировщик не завершил сбор: " + saved["last"])
+            time.sleep(2)
         print(saved["last"])
         assert saved["last"].count("Ошибок: 0") == 2
         for job in jobs:

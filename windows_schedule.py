@@ -162,18 +162,20 @@ def manage(action, plan):
     if action == "delete":
         if not old:
             raise ValueError("Расписание не найдено.")
-        register(old, remove=True)
+        if not old.get("unregistered"):
+            register(old, remove=True)
         path.unlink()
         path.with_suffix(".last").unlink(missing_ok=True)
         return {}
     plan["id"] = ident
     plan.pop("last", None)
+    plan.pop("unregistered", None)
     validate(plan)
     register(plan)
     try:
         write(path, plan)
     except OSError:
-        register(old or plan, remove=not old)
+        register(old or plan, remove=not old or bool(old.get("unregistered")))
         raise
     return plan
 
@@ -235,9 +237,10 @@ if __name__ == "__main__":
             run(sys.argv[2])
         elif action == "uninstall":
             for item in manage("list", {}):
-                if item["enabled"]:
-                    manage("save", dict(item, enabled=False))
-                register(item, remove=True)
+                if not item.get("unregistered"):
+                    register(item, remove=True)
+                    item.pop("last", None)
+                    write(DIRECTORY / (item["id"] + ".json"), dict(item, enabled=False, unregistered=True))
         else:
             print(json.dumps(manage(action, {} if action == "list" else json.load(sys.stdin))))
     except Exception as error:
