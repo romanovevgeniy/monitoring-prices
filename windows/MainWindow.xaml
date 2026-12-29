@@ -14,6 +14,7 @@
     <TextBlock x:Name="Subtitle" Text="Сравнение цен магазинов с НОСИМО" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
    </StackPanel>
    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+    <Button x:Name="Schedules" Content="Расписание" Click="ManageSchedules" ToolTipService.ToolTip="Управление расписаниями"/>
     <Button x:Name="OpenButton" Click="Open" ToolTipService.ToolTip="Открыть книгу (Ctrl+O)">
      <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE8E5;" FontSize="16"/><TextBlock Text="Открыть"/></StackPanel>
     </Button>
@@ -52,6 +53,7 @@
       <Button Content="Обновить НОСИМО…" Click="UpdateBase" HorizontalAlignment="Stretch"/>
       <TextBlock x:Name="FirstName" TextWrapping="Wrap" Visibility="Collapsed"/>
       <Button x:Name="PairSelect" HorizontalAlignment="Stretch" Click="AddSecond" Content="Добавить вторую таблицу…"/>
+      <Button x:Name="ScheduleAdd" HorizontalAlignment="Stretch" Click="ScheduleCurrent" Content="Добавить расписание…"/>
       <ToggleSwitch x:Name="Awake" Header="Не засыпать при сборе" OnContent="Включено" OffContent="Выключено"/>
       <Button Content="Создать из шаблона…" Click="NewBook" Style="{ThemeResource SubtleButtonStyle}"/>
      </StackPanel>

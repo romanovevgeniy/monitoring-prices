@@ -109,7 +109,7 @@ public sealed partial class MainWindow : Window
         if (busy) return;
         busy = true;
         Notice.IsOpen = false;
-        Workspace.IsEnabled = OpenButton.IsEnabled = Welcome.IsEnabled = false;
+        Schedules.IsEnabled = Workspace.IsEnabled = OpenButton.IsEnabled = Welcome.IsEnabled = false;
         PairStart.IsEnabled = false;
         ReportButton.IsEnabled = Results.IsEnabled = Retry.IsEnabled = Start.IsEnabled = false;
         Progress.Visibility = Visibility.Visible;
@@ -120,7 +120,7 @@ public sealed partial class MainWindow : Window
         {
             busy = false;
             Progress.Visibility = Visibility.Collapsed;
-            Workspace.IsEnabled = OpenButton.IsEnabled = Welcome.IsEnabled = true;
+            Schedules.IsEnabled = Workspace.IsEnabled = OpenButton.IsEnabled = Welcome.IsEnabled = true;
             Results.IsEnabled = Retry.IsEnabled = true;
             RefreshActions();
         }
@@ -295,6 +295,8 @@ public sealed partial class MainWindow : Window
         FirstName.Text = first == null ? "" : "Первая таблица · " + first.Source;
         PairSelect.Content = first == null ? "Добавить вторую таблицу…" : "Убрать первую таблицу";
         PairSelect.IsEnabled = first != null || ready;
+        ScheduleAdd.Content = first == null ? "Расписание для книги…" : "Расписание для обеих…";
+        ScheduleAdd.IsEnabled = ready && edits.Count == 0;
         PairStart.Visibility = Show(first != null && !showingReport);
         PairStart.Content = "Собрать обе";
         PairStart.IsEnabled = ready;

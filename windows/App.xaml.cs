@@ -23,8 +23,18 @@ public partial class App : Application
         File.WriteAllText(Path.Combine(Path.GetTempPath(), "monitoring-winui-error.txt"), error.ToString());
         Environment.Exit(1);
     }
-    protected override void OnLaunched(LaunchActivatedEventArgs args)
+    protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
+        if (Environment.GetCommandLineArgs() is [_, "--scheduled", var id])
+        {
+            try
+            {
+                await Worker.Execute(["schedule", "run", id]);
+                Environment.Exit(0);
+            }
+            catch (Exception) { Environment.Exit(1); }
+            return;
+        }
         try
         {
             window = new MainWindow();

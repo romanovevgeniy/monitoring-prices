@@ -6,7 +6,7 @@ Mac-приложение (SwiftUI) и Windows-приложение (WinUI 3) в�
 import runpy
 import sys
 
-TOOLS = {"books": "gnome_books", "run": "run", "fill_links": "fill_links", "nosimo": "nosimo", "make_links": "make_links_template", "preview": "workbook_preview"}
+TOOLS = {"schedule": "windows_schedule", "books": "gnome_books", "run": "run", "fill_links": "fill_links", "nosimo": "nosimo", "make_links": "make_links_template", "preview": "workbook_preview"}
 
 if __name__ == "__main__":
     # Вывод всегда в UTF-8 (приложения читают его так): в консоли Windows по умолчанию cp1252/cp866,

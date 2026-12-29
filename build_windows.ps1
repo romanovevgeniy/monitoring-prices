@@ -43,7 +43,7 @@ Write-Host "== Скрипты (консольный monitoring-tools.exe)"
 & $py -m PyInstaller --noconfirm --clean --console `
     --name monitoring-tools --distpath dist\tools-build --workpath build\tools `
     --collect-all playwright --exclude-module PySide6 --exclude-module tkinter `
-    --hidden-import gnome_books --hidden-import run --hidden-import fill_links --hidden-import nosimo `
+    --hidden-import windows_schedule --hidden-import gnome_books --hidden-import run --hidden-import fill_links --hidden-import nosimo `
     --hidden-import make_links_template --hidden-import screenshot --hidden-import excel_html `
     --hidden-import stores --hidden-import matching --hidden-import excel --hidden-import config --hidden-import paths --hidden-import phone_matching --hidden-import phone_sites --hidden-import layout --hidden-import monitoring_templates --hidden-import samsung_tv --hidden-import samsung_page --hidden-import tv_report --hidden-import workbook_io --hidden-import workbook_layout --hidden-import workbook_preview --hidden-import workbook_document --hidden-import result_quality `
     tools_main.py
@@ -82,6 +82,8 @@ if ($env:CI) {
     $p = Start-Process "$dir\MonitoringPrices.exe" -ArgumentList "--selftest" -PassThru
     if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "Установленная программа не запускается (окно ошибки, таймаут)" }
     if ($p.ExitCode -ne 0) { Get-Content "$env:TEMP\monitoring-winui-error.txt" -ErrorAction SilentlyContinue; throw "Установленная программа не запускается (код $($p.ExitCode))" }
+    & $py tools_windows_schedule_smoke.py $dir
+    Assert-NativeExit "Проверка расписания WinUI"
     Write-Host "Установленная программа открывает и сохраняет таблицы без Excel"
 }
 

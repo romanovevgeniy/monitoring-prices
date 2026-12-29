@@ -46,6 +46,11 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "Запустить {#AppName}"; Flags: nowait postinstall skipifsilent
 
+#ifdef WinUI
+[UninstallRun]
+Filename: "{app}\tools\monitoring-tools.exe"; Parameters: "schedule uninstall"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveMonitoringSchedules"
+#endif
+
 [Code]
 // Для сбора цен нужен установленный Google Chrome: Ozon и Wildberries пропускают только «настоящий» браузер
 function ChromeInstalled(): Boolean;
